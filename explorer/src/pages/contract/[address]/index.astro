@@ -5,7 +5,13 @@ import { isValidContractId } from '../../../lib/contracts';
 import { listEvents, ApiError, API_TIMEOUT } from '../../../lib/api';
 import { probeContractOnChain } from '../../../lib/soroban';
 import { truncate, relativeTime, stellarExpertBase, tryFormatJson } from '../../../lib/format';
-import { ErrorType, getErrorState, classifyError } from '../../../lib/errors';
+import {
+  ErrorType,
+  getErrorState,
+  classifyError,
+  pageStatusForUpstream,
+  setErrorResponse,
+} from '../../../lib/errors';
 import type { ErrorState as ErrorStateType } from '../../../lib/errors';
 import type { Network, SorobanEvent } from '../../../lib/types';
 
@@ -33,6 +39,7 @@ if (!isValidContractId(address)) {
     actionUrl: '/',
     retryable: false,
   };
+  setErrorResponse(Astro.response, 404);
 } else {
   try {
     const result = await listEvents({
@@ -104,6 +111,11 @@ if (!isValidContractId(address)) {
       timeout: API_TIMEOUT / 1000,
       address,
     });
+    setErrorResponse(
+      Astro.response,
+      pageStatusForUpstream(err instanceof ApiError ? err.status : undefined),
+      err instanceof ApiError ? err.retryAfter : undefined,
+    );
   }
 }
 
