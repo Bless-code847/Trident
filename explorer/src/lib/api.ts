@@ -23,13 +23,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId?: string;
+  readonly retryAfter?: string;
 
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    retryAfter?: string,
+  ) {
     super(message || `Request failed (HTTP ${status})`);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -88,7 +96,13 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // Non-JSON error body — fall through with generic values.
     }
-    throw new ApiError(res.status, code || `HTTP_${res.status}`, message, requestId);
+    throw new ApiError(
+      res.status,
+      code || `HTTP_${res.status}`,
+      message,
+      requestId,
+      res.headers.get("retry-after") ?? undefined,
+    );
   }
   return (await res.json()) as T;
 }

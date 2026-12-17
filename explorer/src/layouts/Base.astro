@@ -6,6 +6,7 @@ interface Props {
   description?: string;
   ogTitle?: string;
   ogDescription?: string;
+  canonical?: string;
 }
 
 const {
@@ -13,6 +14,7 @@ const {
   description = 'Explore Soroban contract events on Stellar with Trident.',
   ogTitle,
   ogDescription,
+  canonical,
 } = Astro.props;
 
 const fullTitle = title ? `${title} | Trident Explorer` : 'Trident Explorer';
@@ -25,6 +27,7 @@ const fullTitle = title ? `${title} | Trident Explorer` : 'Trident Explorer';
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
+    {canonical && <link rel="canonical" href={canonical} />}
     {ogTitle && <meta property="og:title" content={ogTitle} />}
     {ogDescription && <meta property="og:description" content={ogDescription} />}
     <meta property="og:type" content="website" />

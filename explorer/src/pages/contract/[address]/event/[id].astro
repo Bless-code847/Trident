@@ -4,6 +4,8 @@ import StatePanel from '../../../../components/StatePanel.astro';
 import type { PanelAction, PanelState } from '../../../../lib/state-panel';
 import { ApiError, getEvent } from '../../../../lib/api';
 import { isValidContractId } from '../../../../lib/contracts';
+import { pageStatusForUpstream, setErrorResponse } from '../../../../lib/errors';
+import { eventPath, eventRedirectTarget } from '../../../../lib/event-url';
 import { truncate, stellarExpertBase, tryFormatJson } from '../../../../lib/format';
 import type { Network } from '../../../../lib/types';
 
@@ -23,6 +25,8 @@ const createActions = (primary: PanelAction): PanelAction[] => [
 
 let event: Awaited<ReturnType<typeof getEvent>> | null = null;
 let errorState: { state: PanelState; title: string; message: string } | null = null;
+let errorStatus = 404;
+let retryAfter: string | undefined;
 
 try {
   if (!isValidContractId(address)) {
@@ -36,7 +40,9 @@ try {
     event = await getEvent(id, network);
   }
 } catch (err) {
+  errorStatus = pageStatusForUpstream(err instanceof ApiError ? err.status : undefined);
   if (err instanceof ApiError) {
+    retryAfter = err.retryAfter;
     if (err.status === 404) {
       errorState = {
         state: 'not_found',
@@ -83,6 +89,15 @@ try {
   }
 }
 
+if (event) {
+  const target = eventRedirectTarget(address, event, id, network);
+  if (target) return Astro.redirect(target, 302);
+}
+
+if (errorState) setErrorResponse(Astro.response, errorStatus, retryAfter);
+
+const canonicalUrl = event ? new URL(eventPath(event.contract_id, id, network), Astro.url).href : undefined;
+
 const ogTitle = event
   ? `Event ${shortId} — ${event.topics[0] ?? event.event_type} on ${network}`
   : `Event ${shortId}`;
@@ -96,6 +111,7 @@ const ogDescription = event
   description={ogDescription}
   ogTitle={ogTitle}
   ogDescription={ogDescription}
+  canonical={canonicalUrl}
 >
   <!-- Breadcrumb -->
   <nav class="text-xs text-gray-500 mb-6 flex items-center gap-1.5 flex-wrap" aria-label="Breadcrumb">

@@ -141,6 +141,8 @@ try {
 </Base>
 
 <script>
+  import { pollWhileVisible } from '../../lib/poll';
+
   // Enhance search form: navigate to path-based URL
   const form = document.getElementById('search-form') as HTMLFormElement | null;
   const input = document.getElementById('contract-input') as HTMLInputElement | null;
@@ -196,8 +198,5 @@ try {
     }
   }
 
-  const id = setInterval(pollTicker, 5000);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearInterval(id);
-  });
+  pollWhileVisible(() => void pollTicker(), 5000);
 </script>
