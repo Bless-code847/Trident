@@ -1,4 +1,5 @@
 import { relativeTime, truncate } from './format';
+import { pollWhileVisible } from './poll';
 import type { Network } from './types';
 
 /* ------------------------------------------------------------------ *
@@ -146,9 +147,9 @@ function bindTickerRetry(): void {
 }
 
 bindTickerRetry();
-void pollTicker(true);
 
-const id = window.setInterval(() => void pollTicker(), 10000);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) window.clearInterval(id);
-});
+let firstPoll = true;
+pollWhileVisible(() => {
+  void pollTicker(firstPoll);
+  firstPoll = false;
+}, 10000);

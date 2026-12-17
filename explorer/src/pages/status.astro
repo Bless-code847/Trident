@@ -115,6 +115,7 @@ const current = statusStyles[currentKey] ?? statusStyles.unreachable;
 
 <script>
   import type { IndexerStats } from '../lib/types';
+  import { pollWhileVisible } from '../lib/poll';
 
   const card = document.getElementById('status-card');
   const network = card?.dataset.network ?? 'testnet';
@@ -175,8 +176,5 @@ const current = statusStyles[currentKey] ?? statusStyles.unreachable;
     }
   }
 
-  const id = setInterval(refresh, 10_000);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearInterval(id);
-  });
+  pollWhileVisible(() => void refresh(), 10_000);
 </script>

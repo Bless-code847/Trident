@@ -138,3 +138,34 @@ export function classifyError(error: Error | string, statusCode?: number): Error
 
   return ErrorType.UNKNOWN;
 }
+
+/**
+ * HTTP status the explorer page should answer with when loading data from
+ * the Trident API failed. `upstreamStatus` is the API's status (0 when the
+ * API could not be reached at all); undefined means a non-API failure such
+ * as a timeout.
+ */
+export function pageStatusForUpstream(upstreamStatus: number | undefined): number {
+  if (upstreamStatus === undefined || upstreamStatus === 0) return 502;
+  if (upstreamStatus === 400) return 400;
+  if (upstreamStatus === 404) return 404;
+  if (upstreamStatus === 429) return 429;
+  // 401/403 means the explorer's own API key is missing or wrong.
+  if (upstreamStatus === 401 || upstreamStatus === 403) return 500;
+  if (upstreamStatus === 503) return 503;
+  return 502;
+}
+
+/**
+ * Mark an SSR response as an error: set its status, keep it out of caches,
+ * and pass on Retry-After for rate limits.
+ */
+export function setErrorResponse(
+  response: { status?: number; readonly headers: Headers },
+  status: number,
+  retryAfter?: string,
+): void {
+  response.status = status;
+  response.headers.set('Cache-Control', 'no-store');
+  if (status === 429 && retryAfter) response.headers.set('Retry-After', retryAfter);
+}
