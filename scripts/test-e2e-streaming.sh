@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
+set -euo pipefail
+
 # =============================================================================
 # Trident — E2E Stream Verification Script
 # =============================================================================
 # Verifies that indexed events arrive correctly across:
 # REST, /ws, /graphql, /v1/events/stream, gRPC, and signed Webhooks.
 # =============================================================================
-
-set -euo pipefail
 
 docker compose -f docker/docker-compose.e2e.yml up -d
 
