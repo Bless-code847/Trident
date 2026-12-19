@@ -33,6 +33,12 @@ const withNetwork = (path: string) => {
   return `${path}?${p.toString()}`;
 };
 
+const getNetworkUrl = (targetNetwork: string) => {
+  const p = new URLSearchParams(Astro.url.searchParams);
+  p.set('network', targetNetwork);
+  return `${Astro.url.pathname}?${p.toString()}`;
+};
+
 const fullTitle = title ? `${title} | Trident Explorer` : 'Trident Explorer';
 ---
 
@@ -57,13 +63,13 @@ const fullTitle = title ? `${title} | Trident Explorer` : 'Trident Explorer';
       <div class="flex items-center gap-4">
         <div class="flex items-center gap-1.5 bg-gray-900 border border-gray-800 rounded-lg p-1 text-xs">
           <a
-            href={`?${new URLSearchParams({ ...Object.fromEntries(Astro.url.searchParams), network: 'testnet' }).toString()}`}
+            href={getNetworkUrl('testnet')}
             class={`px-2.5 py-1 rounded-md transition-colors ${network === 'testnet' ? 'bg-gray-800 text-white font-medium' : 'text-gray-400 hover:text-white'}`}
           >
             Testnet
           </a>
           <a
-            href={`?${new URLSearchParams({ ...Object.fromEntries(Astro.url.searchParams), network: 'mainnet' }).toString()}`}
+            href={getNetworkUrl('mainnet')}
             class={`px-2.5 py-1 rounded-md transition-colors ${network === 'mainnet' ? 'bg-gray-800 text-white font-medium' : 'text-gray-400 hover:text-white'}`}
           >
             Mainnet
