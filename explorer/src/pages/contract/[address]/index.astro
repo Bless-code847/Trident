@@ -338,7 +338,9 @@ function filterUrl(overrides: Record<string, string>): string {
       </div>
 
       <!-- Pagination -->
-      <div class="mt-4 flex items-center justify-between">
+      <div class="mt-4 flex flex-col gap-2">
+        <div id="load-more-error" class="hidden" role="alert"></div>
+        <div class="flex items-center justify-between">
         {cursor ? (
           <a
             href={filterUrl({ cursor: '' })}
@@ -361,6 +363,7 @@ function filterUrl(overrides: Record<string, string>): string {
           </div>
         )}
       </div>
+    </div>
     </div>
   ) : null}
 </Base>
@@ -470,9 +473,32 @@ function filterUrl(overrides: Record<string, string>): string {
         } else {
           loadMoreLink.remove();
         }
-      } catch {
+      } catch (err: any) {
         loadMoreLink.textContent = 'Load more';
         loadMoreLink.removeAttribute('disabled');
+        const errorDiv = document.getElementById('load-more-error');
+        if (errorDiv) {
+          let msg = "Couldn't load more events";
+          if (res && res.status === 429) {
+            const retryAfter = res.headers.get('Retry-After');
+            const secs = retryAfter ? parseInt(retryAfter, 10) : NaN;
+            if (!isNaN(secs)) {
+              msg = `You're going too fast; try again in ${secs} seconds`;
+            } else {
+              msg = "You're going too fast; try again in a moment";
+            }
+          }
+          errorDiv.className = 'p-3 rounded bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-3';
+          errorDiv.innerHTML = `<span>${msg}</span><button type="button" id="load-more-retry" class="px-2 py-1 bg-red-900/60 hover:bg-red-800 text-white rounded text-xs font-medium transition-colors">Retry</button>`;
+          const retryBtn = document.getElementById('load-more-retry');
+          if (retryBtn) {
+            retryBtn.addEventListener('click', () => {
+              errorDiv.className = 'hidden';
+              errorDiv.innerHTML = '';
+              loadMoreLink.click();
+            });
+          }
+        }
       }
     });
   }
