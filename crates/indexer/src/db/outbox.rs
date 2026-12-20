@@ -95,6 +95,35 @@ pub async fn mark_published(pool: &PgPool, seqs: &[i64]) -> Result<(), TridentEr
     Ok(())
 }
 
+/// Enqueue published events for webhook delivery.
+///
+/// For each published outbox row, insert a row into webhook_deliveries_queue
+/// so the webhook worker can find the event in Postgres instead of relying on
+/// Redis stream retention. Called after mark_published so we only queue events
+/// that reached Redis (published = TRUE).
+pub async fn enqueue_for_webhooks(pool: &PgPool, seqs: &[i64], network: &str) -> Result<(), TridentError> {
+    if seqs.is_empty() {
+        return Ok(());
+    }
+
+    sqlx::query(
+        r#"
+        INSERT INTO webhook_deliveries_queue (event_id, network)
+        SELECT event_id, $2
+        FROM event_outbox
+        WHERE seq = ANY($1)
+        ON CONFLICT (event_id, network) DO NOTHING
+        "#,
+    )
+    .bind(seqs)
+    .bind(network)
+    .execute(pool)
+    .await
+    .map_err(|e| TridentError::storage(anyhow::Error::new(e).context("enqueue_for_webhooks")))?;
+
+    Ok(())
+}
+
 /// Mark an undecodable row as dead-lettered (issue #739).
 ///
 /// The row is deliberately *not* marked published: nothing reached the Redis
