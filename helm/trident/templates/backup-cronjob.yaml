@@ -1,0 +1,72 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "trident.fullname" . }}-backup
+  labels:
+    {{- include "trident.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "trident.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: "postgres:15-alpine"
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  apk add --no-cache curl aws-cli
+                  export DATABASE_URL="$(cat /etc/trident/secrets/database-url)"
+                  /scripts/backup.sh /var/backups/trident
+              env:
+                {{- if .Values.global.existingSecret }}
+                - name: BACKUP_S3_BUCKET
+                  value: {{ .Values.backup.s3Bucket | quote }}
+                {{- end }}
+              volumeMounts:
+                - name: backup-script
+                  mountPath: /scripts
+                - name: backups-storage
+                  mountPath: /var/backups/trident
+                - name: secrets
+                  mountPath: /etc/trident/secrets
+                  readOnly: true
+          volumes:
+            - name: backup-script
+              configMap:
+                name: {{ include "trident.fullname" . }}-backup-script
+                defaultMode: 0755
+            - name: backups-storage
+              {{- if .Values.backup.persistence.enabled }}
+              persistentVolumeClaim:
+                claimName: {{ include "trident.fullname" . }}-backup
+              {{- else }}
+              emptyDir: {}
+              {{- end }}
+            - name: secrets
+              secret:
+                secretName: {{ .Values.global.existingSecret | default "trident-secrets" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "trident.fullname" . }}-backup-script
+  labels:
+    {{- include "trident.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+data:
+  backup.sh: |
+{{ .Files.Get "../../scripts/backup.sh" | indent 4 }}
+{{- end }}

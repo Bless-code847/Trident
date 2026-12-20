@@ -854,6 +854,13 @@ impl RpcClient {
         }
 
         let result = result?;
+        if (limit as usize) > result.events.len() && result.events.len() > 0 {
+            tracing::warn!(
+                "[indexer] requested event limit {limit} but RPC returned {} events; "
+                "this suggests the RPC provider enforces a lower page-size cap",
+                result.events.len()
+            );
+        }
         Ok(EventsPage {
             events: result.events,
             latest_ledger: result.latest_ledger,

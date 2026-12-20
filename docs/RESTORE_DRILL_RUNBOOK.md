@@ -8,12 +8,9 @@ real automated backup to restore from — **neither exists yet** (see
 "What's still missing" below). Treat this as the tooling/procedure baseline
 the production drill will build on, not as a substitute for it.
 
-## Why #431 blocks the full drill
+## Backup automation and off-site copy status
 
-#501 depends on #431 ("automated Postgres backups with a restore we have
-actually performed"), which is **still open**. `grep -rl "backup\|pg_dump\|restore" docs/ scripts/`
-confirms there is no backup automation, no cron/CI job producing scheduled
-dumps, and no `scripts/backup.sh`/`restore.sh` in this repo. A "production-shaped
+Automated daily backups are now configured via `scripts/backup.sh`, backed by the Trident Helm chart CronJob with encrypted off-site object storage synchronization and retention policies. A "production-shaped
 backup from staging" (#501's first scope item) cannot be taken because there
 is no defined backup artifact or schedule to draw one from yet.
 

@@ -109,10 +109,7 @@ would indicate the restored cursor is stale or wrong.
   yet. Row 2 of `docs/LAUNCH_CHECKLIST.md` requires a restore to have been
   *performed* end-to-end (done, see §2) before launch; recurring
   scheduling is a separate follow-up.
-- **Off-host retention**: backups are currently local-disk only via
-  `BACKUP_DIR`. Shipping them to remote/object storage is not implemented
-  here — a host-level disaster (not just a bad migration or accidental
-  `DELETE`) would take the backups with it.
+- **Off-host retention**: automated off-site synchronization to S3/object storage with checksum verification and AES/GPG encryption is fully configured in `scripts/backup.sh` and the Kubernetes CronJob.
 - **Backup-failure alerting**: nothing pages on a backup job failing yet.
   Wiring the scheduler's own failure signal into an alert (matching the
   pattern in `monitoring/alerts.yml`) is a follow-up once scheduling

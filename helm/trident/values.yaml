@@ -92,6 +92,13 @@ global:
 # ---------------------------------------------------------------------------
 migrations:
   enabled: true
+
+backup:
+  enabled: true
+  schedule: "0 2 * * *"
+  s3Bucket: ""
+  persistence:
+    enabled: false
   image:
     repository: ghcr.io/telocel-labs/trident-migrate
     # Empty means "use Chart.yaml's appVersion" (see the image tag lines in
