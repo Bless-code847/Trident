@@ -1,5 +1,6 @@
 ---
 import Base from '../../../layouts/Base.astro';
+import ExternalLink from '../../../components/ExternalLink.astro';
 import ErrorState from '../../../components/ErrorState.astro';
 import { isValidContractId } from '../../../lib/contracts';
 import { listEvents, getIndexerStats, ApiError, API_TIMEOUT } from '../../../lib/api';
@@ -171,14 +172,10 @@ function filterUrl(overrides: Record<string, string>): string {
         <span class="font-mono text-indigo-300 break-all" id="contract-address">{address}</span>
       </h1>
       <div class="mt-1 flex gap-3 text-xs text-gray-400">
-        <a
+        <ExternalLink
           href={`${expertBase}/contract/${address}`}
-          target="_blank"
-          rel="noopener noreferrer"
           class="hover:text-white underline underline-offset-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded"
-        >
-          Stellar Expert ↗
-        </a>
+        >Stellar Expert</ExternalLink>
         <span
           class={`px-2 py-0.5 rounded-full text-xs font-medium ${
             network === 'mainnet'
@@ -321,15 +318,11 @@ function filterUrl(overrides: Record<string, string>): string {
                   {e.topics[1] ? truncate(e.topics[1], 12, 8) : '—'}
                 </td>
                 <td class="px-4 py-3 hidden lg:table-cell">
-                  <a
+                  <ExternalLink
                     href={`${expertBase}/tx/${e.transaction_hash}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     class="font-mono text-xs text-gray-400 hover:text-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded"
                     title={e.transaction_hash}
-                  >
-                    {truncate(e.transaction_hash, 8, 6)}
-                  </a>
+                  >{truncate(e.transaction_hash, 8, 6)}</ExternalLink>
                 </td>
                 <td class="px-4 py-3 hidden xl:table-cell font-mono text-xs text-gray-500 max-w-[200px] truncate" title={e.data}>
                   {e.data ? tryFormatJson(e.data).slice(0, 60) : '—'}
@@ -453,6 +446,10 @@ function filterUrl(overrides: Record<string, string>): string {
             txLink.rel = 'noopener noreferrer';
             txLink.className = 'font-mono text-xs text-gray-400 hover:text-indigo-300';
             txLink.textContent = `${String(ev.transaction_hash).slice(0, 8)}...${String(ev.transaction_hash).slice(-6)}`;
+            txLink.insertAdjacentHTML(
+              'beforeend',
+              ' <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span>',
+            );
             txTd.append(txLink);
             tr.append(txTd);
 

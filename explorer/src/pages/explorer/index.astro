@@ -1,5 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
+import ExternalLink from '../../components/ExternalLink.astro';
 import { listEvents } from '../../lib/api';
 import { truncate, relativeTime } from '../../lib/format';
 import type { Network } from '../../lib/types';
@@ -131,12 +132,9 @@ try {
   <!-- CTA -->
   <section class="mt-16 text-center text-sm text-gray-400">
     Need programmatic access?
-    <a
+    <ExternalLink
       href="https://app.trident.dev/signup"
-      class="text-indigo-400 hover:text-indigo-300 hover:underline"
-      target="_blank"
-      rel="noopener noreferrer">Get an API key</a
-    > for higher rate limits and real-time subscriptions.
+      class="text-indigo-400 hover:text-indigo-300 hover:underline">Get an API key</ExternalLink> for higher rate limits and real-time subscriptions.
   </section>
 </Base>
 

@@ -1,5 +1,6 @@
 ---
 import Base from '../../../../layouts/Base.astro';
+import ExternalLink from '../../../../components/ExternalLink.astro';
 import StatePanel from '../../../../components/StatePanel.astro';
 import type { PanelAction, PanelState } from '../../../../lib/state-panel';
 import { ApiError, getEvent } from '../../../../lib/api';
@@ -185,14 +186,10 @@ const ogDescription = event
           <div class="flex gap-4 px-4 py-3 text-sm">
             <span class="text-gray-400 w-28 shrink-0">{label}</span>
             {link ? (
-              <a
+              <ExternalLink
                 href={link}
-                target="_blank"
-                rel="noopener noreferrer"
                 class={`break-all hover:text-indigo-300 underline underline-offset-2 ${mono ? 'font-mono text-gray-200' : 'text-gray-200'}`}
-              >
-                {value}
-              </a>
+              >{value}</ExternalLink>
             ) : (
               <span class={`break-all ${mono ? 'font-mono text-gray-200' : 'text-gray-200'}`}>{value}</span>
             )}
