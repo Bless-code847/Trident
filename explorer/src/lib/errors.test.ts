@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageStatusForUpstream, setErrorResponse } from './errors';
+import { ErrorType, getErrorState, pageStatusForUpstream, setErrorResponse } from './errors';
 
 function response() {
   return { status: 200, headers: new Headers() };
@@ -52,5 +52,34 @@ describe('setErrorResponse', () => {
     const res = response();
     expect(res.status).toBe(200);
     expect(res.headers.has('Cache-Control')).toBe(false);
+  });
+});
+
+describe('getErrorState INDEXER_BEHIND', () => {
+  it('handles full context with numbers and delay estimate', () => {
+    const state = getErrorState(ErrorType.INDEXER_BEHIND, {
+      lastIndexedLedger: 1000,
+      currentLedger: 1120,
+    });
+    expect(state.details).toBe('Last indexed: 1000. Current ledger: 1120. about 10 mins behind.');
+  });
+
+  it('handles partial context (only current ledger)', () => {
+    const state = getErrorState(ErrorType.INDEXER_BEHIND, {
+      currentLedger: 1120,
+    });
+    expect(state.details).toBe('Current ledger: 1120.');
+  });
+
+  it('handles partial context (only last indexed ledger)', () => {
+    const state = getErrorState(ErrorType.INDEXER_BEHIND, {
+      lastIndexedLedger: 1000,
+    });
+    expect(state.details).toBe('Last indexed: 1000.');
+  });
+
+  it('handles empty or missing context without placeholder words', () => {
+    const state = getErrorState(ErrorType.INDEXER_BEHIND, {});
+    expect(state.details).toBeUndefined();
   });
 });
