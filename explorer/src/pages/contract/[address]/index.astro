@@ -1,19 +1,18 @@
 ---
 import Base from '../../../layouts/Base.astro';
 import ExternalLink from '../../../components/ExternalLink.astro';
-import ErrorState from '../../../components/ErrorState.astro';
+import StatePanel from '../../../components/StatePanel.astro';
 import { isValidContractId } from '../../../lib/contracts';
-import { listEvents, getIndexerStats, ApiError, API_TIMEOUT } from '../../../lib/api';
+import { listEvents, getIndexerStats, ApiError } from '../../../lib/api';
 import { probeContractOnChain } from '../../../lib/soroban';
 import { truncate, relativeTime, stellarExpertBase, tryFormatJson } from '../../../lib/format';
 import {
   ErrorType,
+  classifyUpstream,
   getErrorState,
-  classifyError,
-  pageStatusForUpstream,
   setErrorResponse,
+  type ErrorState,
 } from '../../../lib/errors';
-import type { ErrorState as ErrorStateType } from '../../../lib/errors';
 import type { Network, SorobanEvent } from '../../../lib/types';
 
 const { address } = Astro.params as { address: string };
@@ -28,18 +27,11 @@ const filtered = Boolean(topic0Filter || ledgerFrom || ledgerTo);
 let events: SorobanEvent[] = [];
 let hasMore = false;
 let nextCursor: string | null = null;
-let errorState = null as ErrorStateType | null;
+let errorState = null as ErrorState | null;
+const panelContext = { address, searchUrl: `/explorer?network=${network}` };
 
 if (!isValidContractId(address)) {
-  errorState = {
-    type: ErrorType.NOT_FOUND,
-    title: "That doesn't look like a Stellar contract address",
-    message:
-      'A Soroban contract address is a 56-character string starting with C (for example C…) and ends in a valid checksum. Double-check for typos, copy the full address, and search again.',
-    actionText: 'Back to search',
-    actionUrl: '/',
-    retryable: false,
-  };
+  errorState = getErrorState(ErrorType.INVALID_CONTRACT, panelContext);
   setErrorResponse(Astro.response, 404);
 } else {
   try {
@@ -67,59 +59,27 @@ if (!isValidContractId(address)) {
       ]);
       if (probe.status === 'has_events') {
         errorState = getErrorState(ErrorType.INDEXER_BEHIND, {
-          address,
+          ...panelContext,
           currentLedger: probe.currentLedger,
-          lastIndexedLedger: stats?.last_indexed_ledger ?? stats?.last_ledger,
+          lastIndexedLedger: stats?.last_ledger_indexed,
         });
       } else {
-        errorState = {
-          type: ErrorType.NO_DATA,
-          title: 'No events yet',
-          message:
-            'Trident has not recorded any events for this contract yet. If it was just deployed, its events will appear here as soon as it emits one — this page is also streaming live, so nothing will be missed.',
-          actionText: 'Back to search',
-          actionUrl: '/',
-          retryable: true,
-        };
+        errorState = getErrorState(ErrorType.NO_DATA, panelContext);
       }
     }
     // Empty result with filters
     else if (events.length === 0 && (topic0Filter || ledgerFrom || ledgerTo)) {
       errorState = getErrorState(ErrorType.EMPTY_RESULT, {
+        ...panelContext,
         filter: topic0Filter || `ledgers ${ledgerFrom}-${ledgerTo}`,
         clearUrl: `/contract/${address}?network=${network}`,
       });
     }
   } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err));
-
-    // lib/api throws ApiError with a real, structured .status on any non-2xx
-    // response, so the status is read directly rather than parsed back out of
-    // the message. ApiError's message comes from the API's own JSON error
-    // envelope and is arbitrary server text, so it cannot be relied on to
-    // contain "API <code>" (or the "not found"/"timeout" substrings
-    // classifyError also looks for). A plain Error simply has no .status.
-    const statusCode = err instanceof ApiError ? String(err.status) : undefined;
-
-    let errorType = classifyError(error, statusCode ? Number(statusCode) : undefined);
-
-    // fetchWithTimeout aborts via AbortController, which surfaces as a
-    // DOMException named AbortError rather than anything ApiError-shaped.
-    if (error.name === 'AbortError') {
-      errorType = ErrorType.TIMEOUT;
-    }
-
-    errorState = getErrorState(errorType, {
-      error,
-      statusCode,
-      timeout: API_TIMEOUT / 1000,
-      address,
-    });
-    setErrorResponse(
-      Astro.response,
-      pageStatusForUpstream(err instanceof ApiError ? err.status : undefined),
-      err instanceof ApiError ? err.retryAfter : undefined,
-    );
+    const apiError = err instanceof ApiError ? err : undefined;
+    const { type, pageStatus } = classifyUpstream(apiError?.status);
+    errorState = getErrorState(type, { ...panelContext, statusCode: apiError?.status });
+    setErrorResponse(Astro.response, pageStatus, apiError?.retryAfter);
   }
 }
 
@@ -211,7 +171,7 @@ function filterUrl(overrides: Record<string, string>): string {
 
   <!-- Error state -->
   {errorState && !events.length && (
-    <ErrorState error={errorState} />
+    <StatePanel {...errorState} />
   )}
 
   <!-- Filters (only show if we have data or are paginating) -->
@@ -369,6 +329,8 @@ function filterUrl(overrides: Record<string, string>): string {
 </script>
 
 <script>
+  import { INLINE_COPY } from '../../../lib/errors';
+
   // Copy address button
   const copyBtn = document.getElementById('copy-address') as HTMLButtonElement | null;
   if (copyBtn) {
@@ -403,8 +365,9 @@ function filterUrl(overrides: Record<string, string>): string {
       if (params.get('ledgerTo')) apiParams.set('ledgerTo', params.get('ledgerTo')!);
       apiParams.set('cursor', loadMoreLink.dataset.cursor!);
 
+      let res: Response | undefined;
       try {
-        const res = await fetch(`/api/events.json?${apiParams}`);
+        res = await fetch(`/api/events.json?${apiParams}`);
         if (!res.ok) throw new Error('fetch failed');
         const data: { events: any[]; has_more: boolean; next_cursor: string | null } = await res.json();
 
@@ -473,20 +436,15 @@ function filterUrl(overrides: Record<string, string>): string {
         } else {
           loadMoreLink.remove();
         }
-      } catch (err: any) {
+      } catch {
         loadMoreLink.textContent = 'Load more';
         loadMoreLink.removeAttribute('disabled');
         const errorDiv = document.getElementById('load-more-error');
         if (errorDiv) {
-          let msg = "Couldn't load more events";
-          if (res && res.status === 429) {
-            const retryAfter = res.headers.get('Retry-After');
-            const secs = retryAfter ? parseInt(retryAfter, 10) : NaN;
-            if (!isNaN(secs)) {
-              msg = `You're going too fast; try again in ${secs} seconds`;
-            } else {
-              msg = "You're going too fast; try again in a moment";
-            }
+          let msg = INLINE_COPY.loadMoreFailed;
+          if (res?.status === 429) {
+            const secs = parseInt(res.headers.get('Retry-After') ?? '', 10);
+            msg = INLINE_COPY.loadMoreRateLimited(isNaN(secs) ? undefined : secs);
           }
           errorDiv.className = 'p-3 rounded bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-3';
           errorDiv.innerHTML = `<span>${msg}</span><button type="button" id="load-more-retry" class="px-2 py-1 bg-red-900/60 hover:bg-red-800 text-white rounded text-xs font-medium transition-colors">Retry</button>`;

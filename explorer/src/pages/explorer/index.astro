@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import ExternalLink from '../../components/ExternalLink.astro';
 import { listEvents } from '../../lib/api';
+import { INLINE_COPY } from '../../lib/errors';
 import { truncate, relativeTime } from '../../lib/format';
 import type { Network } from '../../lib/types';
 
@@ -15,11 +16,13 @@ if (searchQuery) {
 }
 
 let recentEvents: Awaited<ReturnType<typeof listEvents>>['events'] = [];
+let tickerFallback = INLINE_COPY.tickerEmpty(network);
 try {
   const result = await listEvents({ limit: 10, network });
   recentEvents = result.events;
 } catch {
-  // non-critical — ticker is empty on API failure
+  // non-critical — the ticker says so and the client retries
+  tickerFallback = INLINE_COPY.tickerUnavailable;
 }
 ---
 
@@ -98,7 +101,7 @@ try {
     <ul id="event-ticker" class="space-y-1.5" aria-live="polite" aria-label="Recent events">
       {
         recentEvents.length === 0 ? (
-          <li class="text-gray-500 text-sm py-4 text-center">No recent events.</li>
+          <li class="text-gray-500 text-sm py-4 text-center">{tickerFallback}</li>
         ) : (
           recentEvents.map((e) => (
             <li class="flex items-center gap-4 bg-gray-900 rounded-lg px-4 py-2.5 text-sm hover:bg-gray-800 transition-colors">

@@ -1,4 +1,5 @@
 import type { Network, StreamedEvent } from './types';
+import { INLINE_COPY } from './errors';
 import { truncate } from './format';
 
 /* ------------------------------------------------------------------ *
@@ -179,16 +180,12 @@ function startStream(): void {
     while (rows.length > 250) rows[rows.length - 1].remove();
 
     if (Date.now() <= caughtUpUntil) {
-      showNotice(
-        'Live feed restored — showing the latest events, including anything that arrived while you were disconnected.',
-      );
+      showNotice(INLINE_COPY.streamRestored);
     }
   });
 
   source.addEventListener('gap', () => {
-    showNotice(
-      'The live feed could not resume from exactly where it stopped, so refresh to make sure nothing is missing.',
-    );
+    showNotice(INLINE_COPY.streamGap);
   });
 
   source.onerror = () => {
