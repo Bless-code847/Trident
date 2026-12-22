@@ -101,16 +101,34 @@ export function getErrorState(type: ErrorType, context?: Record<string, any>): E
         retryable: false,
       };
 
-    case ErrorType.INDEXER_BEHIND:
+    case ErrorType.INDEXER_BEHIND: {
+      const parts: string[] = [];
+      if (ctx.lastIndexedLedger !== undefined && ctx.lastIndexedLedger !== null && ctx.lastIndexedLedger !== 'unknown') {
+        parts.push(`Last indexed: ${ctx.lastIndexedLedger}`);
+      }
+      if (ctx.currentLedger !== undefined && ctx.currentLedger !== null && ctx.currentLedger !== 'checking') {
+        parts.push(`Current ledger: ${ctx.currentLedger}`);
+      }
+      if (typeof ctx.lastIndexedLedger === 'number' && typeof ctx.currentLedger === 'number' && ctx.currentLedger > ctx.lastIndexedLedger) {
+        const diff = ctx.currentLedger - ctx.lastIndexedLedger;
+        const minutes = Math.round((diff * 5) / 60);
+        if (minutes > 0) {
+          parts.push(`about ${minutes} min${minutes === 1 ? '' : 's'} behind`);
+        } else {
+          parts.push(`${diff} ledger${diff === 1 ? '' : 's'} behind`);
+        }
+      }
+      const details = parts.length > 0 ? parts.join('. ') + '.' : undefined;
       return {
         type,
         title: 'Indexer is catching up',
         message:
           'The indexer is currently behind. Results may be incomplete or delayed.',
-        details: `Last indexed: ${ctx.lastIndexedLedger || 'unknown'}. Current ledger: ${ctx.currentLedger || 'unknown'}.`,
+        details,
         actionText: 'Refresh in a moment',
         retryable: true,
       };
+    }
 
     case ErrorType.UNKNOWN:
     default:

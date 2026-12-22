@@ -2,7 +2,7 @@
 import Base from '../../../layouts/Base.astro';
 import ErrorState from '../../../components/ErrorState.astro';
 import { isValidContractId } from '../../../lib/contracts';
-import { listEvents, ApiError, API_TIMEOUT } from '../../../lib/api';
+import { listEvents, getIndexerStats, ApiError, API_TIMEOUT } from '../../../lib/api';
 import { probeContractOnChain } from '../../../lib/soroban';
 import { truncate, relativeTime, stellarExpertBase, tryFormatJson } from '../../../lib/format';
 import {
@@ -60,12 +60,15 @@ if (!isValidContractId(address)) {
     // live) from "not indexed yet" (emitting on-chain, Trident hasn't caught
     // up) via a best-effort Soroban RPC probe. Only probe unbrowsed contracts.
     if (events.length === 0 && !cursor && !filtered) {
-      const probe = await probeContractOnChain(network, address);
+      const [probe, stats] = await Promise.all([
+        probeContractOnChain(network, address),
+        getIndexerStats(network).catch(() => null),
+      ]);
       if (probe.status === 'has_events') {
         errorState = getErrorState(ErrorType.INDEXER_BEHIND, {
           address,
-          currentLedger: 'checking',
-          lastIndexedLedger: 'unknown',
+          currentLedger: probe.currentLedger,
+          lastIndexedLedger: stats?.last_indexed_ledger ?? stats?.last_ledger,
         });
       } else {
         errorState = {
