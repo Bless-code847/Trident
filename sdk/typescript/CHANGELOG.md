@@ -31,4 +31,7 @@ Given a version `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
-- No unreleased changes.
+### Fixed
+
+- `queryEvents({ eventType })` now filters results. The API ignored the
+  parameter, and the GraphQL transport did not send it.

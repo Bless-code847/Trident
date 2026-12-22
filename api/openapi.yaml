@@ -168,7 +168,7 @@ paths:
   /v1/events:
     get:
       summary: List Soroban contract events
-      description: Query events with optional filtering by contract, topics, and ledger range
+      description: Query events with optional filtering by contract, topics, event type, and ledger range
       operationId: listEvents
       tags:
         - Events
@@ -202,6 +202,12 @@ paths:
             type: integer
             minimum: 0
           description: Upper bound of ledger range (inclusive)
+        - name: event_type
+          in: query
+          schema:
+            type: string
+            enum: [contract, system, diagnostic]
+          description: Filter by event type. Omit to return all types.
         - name: limit
           in: query
           schema:

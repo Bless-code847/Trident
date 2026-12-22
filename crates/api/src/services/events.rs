@@ -184,6 +184,15 @@ fn validate_list_events(req: &ListEventsRequest) -> Result<(), Status> {
         ));
     }
 
+    if !matches!(
+        req.event_type.as_str(),
+        "" | "contract" | "system" | "diagnostic"
+    ) {
+        return Err(Status::invalid_argument(
+            "event_type must be one of: contract, system, diagnostic",
+        ));
+    }
+
     Ok(())
 }
 
@@ -451,6 +460,7 @@ impl Events for EventsServiceImpl {
                         $7::bigint IS NULL
                         OR (ledger_sequence, event_index) > ($7, $8)
                     )
+                    AND ($10::text = '' OR event_type = $10)
                 ORDER BY ledger_sequence ASC, event_index ASC
                 LIMIT $9
                 "#,
@@ -464,6 +474,7 @@ impl Events for EventsServiceImpl {
             .bind(cursor_seq)
             .bind(cursor_idx)
             .bind(limit)
+            .bind(&req.event_type)
             .fetch_all(&db)
             .await
             .map_err(db_err)?;
@@ -693,6 +704,69 @@ mod tests {
         assert_eq!(resp.events.len(), 3);
         assert!(resp.events.iter().all(|e| e.contract_id == contract_a));
         assert!(!resp.has_more);
+    }
+
+    #[tokio::test]
+    async fn list_events_filters_by_event_type_across_pages() {
+        let (db_url, redis_url) = require_services!();
+        let pool = PgPool::connect(&db_url).await.unwrap();
+
+        // 5 contract events at ledgers 100..=104, then make every other one
+        // diagnostic so matching rows are interleaved with non-matching ones.
+        let contract_id = format!("CONTRACT_TYPE_{}", uuid::Uuid::new_v4());
+        seed_events(&pool, &contract_id, "testnet", 5).await;
+        sqlx::query(
+            "UPDATE soroban_events SET event_type = 'diagnostic'
+             WHERE contract_id = $1 AND ledger_sequence % 2 = 0",
+        )
+        .bind(&contract_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let svc = make_svc(&db_url, &redis_url).await;
+        let mut cursor = String::new();
+        let mut ledgers = Vec::new();
+        loop {
+            let page = svc
+                .list_events(Request::new(ListEventsRequest {
+                    contract_id: contract_id.clone(),
+                    network: "testnet".to_string(),
+                    limit: 1,
+                    event_type: "diagnostic".to_string(),
+                    cursor,
+                    ..Default::default()
+                }))
+                .await
+                .unwrap()
+                .into_inner();
+            assert!(page.events.iter().all(|e| e.event_type == "diagnostic"));
+            ledgers.extend(page.events.iter().map(|e| e.ledger_sequence));
+            if !page.has_more {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+
+        assert_eq!(ledgers, vec![100, 102, 104]);
+    }
+
+    #[test]
+    fn validate_list_events_checks_event_type() {
+        for event_type in ["", "contract", "system", "diagnostic"] {
+            let req = ListEventsRequest {
+                event_type: event_type.to_string(),
+                ..Default::default()
+            };
+            assert!(validate_list_events(&req).is_ok(), "{event_type:?}");
+        }
+
+        let err = validate_list_events(&ListEventsRequest {
+            event_type: "transfer".to_string(),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
     }
 
     #[tokio::test]

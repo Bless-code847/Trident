@@ -24,6 +24,8 @@ type QueryEventsParams struct {
 	LedgerTo   *uint64 `json:"ledger_to,omitempty"`
 	Cursor     string  `json:"cursor,omitempty"`
 	Limit      int     `json:"limit,omitempty"`
+	// EventType is "contract", "system" or "diagnostic". Empty means all types.
+	EventType string `json:"event_type,omitempty"`
 }
 
 // PaginatedEvents envelope containing a list of events and cursor for pagination.
