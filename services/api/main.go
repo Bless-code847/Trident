@@ -694,7 +694,7 @@ func startRetentionJob(ctx context.Context, pool *pgxpool.Pool) {
 			if err := pool.QueryRow(ctx, "SELECT pg_try_advisory_lock(123456789, 100)").Scan(&locked); err != nil || !locked {
 				return
 			}
-			defer pool.Exec(context.Background(), "SELECT pg_advisory_unlock(123456789, 100)")
+			defer func() { _, _ = pool.Exec(context.Background(), "SELECT pg_advisory_unlock(123456789, 100)") }()
 			cleanupCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 			defer cancel()
 
@@ -788,7 +788,7 @@ func runUsageRollupCleanup(ctx context.Context, pool *pgxpool.Pool) {
 		if err := pool.QueryRow(cleanupCtx, "SELECT pg_try_advisory_lock(123456789, 103)").Scan(&locked); err != nil || !locked {
 			return
 		}
-		defer pool.Exec(context.Background(), "SELECT pg_advisory_unlock(123456789, 103)")
+		defer func() { _, _ = pool.Exec(context.Background(), "SELECT pg_advisory_unlock(123456789, 103)") }()
 		if _, err := pool.Exec(cleanupCtx,
 			`DELETE FROM usage_rollup WHERE period_start < NOW() - $1::interval`,
 			fmt.Sprintf("%d seconds", int64(usageRollupRetention.Seconds())),

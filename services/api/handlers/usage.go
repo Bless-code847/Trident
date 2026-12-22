@@ -92,7 +92,7 @@ func RunUsageRollupLoop(ctx context.Context, db *pgxpool.Pool, interval, lookbac
 		if !locked {
 			return
 		}
-		defer db.Exec(context.Background(), "SELECT pg_advisory_unlock(123456789, 102)")
+		defer func() { _, _ = db.Exec(context.Background(), "SELECT pg_advisory_unlock(123456789, 102)") }()
 		_ = RollupUsage(rollupCtx, db, time.Now().Add(-lookback))
 	}
 
