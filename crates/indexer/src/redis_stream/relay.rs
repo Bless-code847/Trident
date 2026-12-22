@@ -186,6 +186,17 @@ impl OutboxRelay {
 
         // Mark what actually reached Redis, even when the batch aborted early.
         outbox::mark_published(&self.db, &published_seqs).await?;
+        
+        // Enqueue for webhook delivery: this ensures events are recoverable
+        // from Postgres even if Redis stream is trimmed (issue #XXXX).
+        if !published_seqs.is_empty() {
+            if let Err(e) = outbox::enqueue_for_webhooks(&self.db, &published_seqs, &self.config.network).await {
+                tracing::error!(error = %e, "Failed to enqueue events for webhooks, but continuing");
+                // Don't fail the batch; webhook queue misses are caught by the
+                // webhook worker's fallback scan for missing queue entries.
+            }
+        }
+        
         self.report_backlog(published_seqs.len() as i64).await;
 
         match failure {
@@ -210,5 +221,34 @@ impl OutboxRelay {
             }
             Err(e) => tracing::warn!(error = %e, "Failed to read outbox backlog"),
         }
+        
+        // Also monitor webhook delivery queue lag to detect when the worker
+        // cannot keep up with event publication rate. If queue depth approaches
+        // the size of a typical day's event retention window, the system is
+        // at risk of overwhelming webhook consumers.
+        match self.measure_webhook_queue_lag().await {
+            Ok(lag) => {
+                metrics::set_webhook_queue_lag(lag);
+                // Alert if queue is growing (target resume window exceeded)
+                if lag > 100_000 {
+                    tracing::warn!(
+                        lag,
+                        "Webhook delivery queue lag exceeded 100k events — worker may not be keeping up"
+                    );
+                }
+            }
+            Err(e) => tracing::debug!(error = %e, "Failed to measure webhook queue lag"),
+        }
+    }
+    
+    async fn measure_webhook_queue_lag(&self) -> Result<i64, TridentError> {
+        let row: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM webhook_deliveries_queue",
+        )
+        .fetch_one(&self.db)
+        .await
+        .map_err(|e| TridentError::storage(anyhow::Error::new(e).context("webhook queue lag")))?;
+        
+        Ok(row.0)
     }
 }
