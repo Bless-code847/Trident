@@ -113,6 +113,37 @@ func TestGQLParseSubscribe_NilPayload(t *testing.T) {
 	}
 }
 
+func TestGQLParseSubscribe_IgnoresCommentedOutContractID(t *testing.T) {
+	// A comment line ahead of the real subscription, containing an unrelated
+	// contractId, must not be picked up in place of the real argument
+	// (issue #1007).
+	payload := json.RawMessage(`{
+		"query": "# contractId: \"CDECOY\"\nsubscription { contractEvents(contractId: \"CREAL\") { id } }"
+	}`)
+	cid, _, err := gqlParseSubscribe(payload)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cid != "CREAL" {
+		t.Errorf("contractId: got %q, want CREAL (decoy from comment must be ignored)", cid)
+	}
+}
+
+func TestGQLParseSubscribe_HashInsideStringIsNotAComment(t *testing.T) {
+	// A '#' that appears inside a quoted string argument is not a GraphQL
+	// comment and must be preserved.
+	payload := json.RawMessage(`{
+		"query": "subscription { contractEvents(contractId: \"C#AAA\") { id } }"
+	}`)
+	cid, _, err := gqlParseSubscribe(payload)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cid != "C#AAA" {
+		t.Errorf("contractId: got %q, want C#AAA", cid)
+	}
+}
+
 func TestGQLExtractKey_Direct(t *testing.T) {
 	payload := json.RawMessage(`{"Authorization":"tk_direct"}`)
 	if got := gqlExtractKey(payload); got != "tk_direct" {

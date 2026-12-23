@@ -65,10 +65,12 @@ func gqlIsSubscription(payload json.RawMessage) bool {
 		return true
 	}
 
-	doc := strings.TrimSpace(p.Query)
+	doc := strings.TrimSpace(gqlStripComments(p.Query))
 	if doc == "" {
 		// No document: contractId comes from variables. This is the
-		// pre-#223 subscribe shape.
+		// pre-#223 subscribe shape. A document that was only comments
+		// (issue #1007) falls into this same case deliberately, since
+		// without a real body there is nothing to classify as a query.
 		return true
 	}
 	if reSubscriptionDoc.MatchString(doc) {
@@ -242,14 +244,20 @@ func gqlParseQuery(payload json.RawMessage) (*gqlOperation, error) {
 		return nil, fmt.Errorf("query is required")
 	}
 
+	// Comments are stripped before any of the regex matching below (issue
+	// #1007), so a comment line ahead of the real operation, or one that
+	// happens to contain an operation- or argument-shaped string, cannot be
+	// mistaken for the real query.
+	query := gqlStripComments(p.Query)
+
 	name := ""
-	if m := reOperationName.FindStringSubmatch(p.Query); len(m) == 2 {
+	if m := reOperationName.FindStringSubmatch(query); len(m) == 2 {
 		name = m[1]
 	}
 	// A leading `query`/`subscription` keyword is the document type, not the
 	// root field, so step past it to the real first selection.
 	if name == "query" || name == "subscription" {
-		trimmed := p.Query[strings.Index(p.Query, "{")+1:]
+		trimmed := query[strings.Index(query, "{")+1:]
 		if m := reOperationName.FindStringSubmatch("{" + trimmed); len(m) == 2 {
 			name = m[1]
 		}
@@ -260,10 +268,10 @@ func gqlParseQuery(payload json.RawMessage) (*gqlOperation, error) {
 
 	vars := map[string]any{}
 	// Inline arguments first, so explicit variables can override them.
-	for _, m := range reStringArg.FindAllStringSubmatch(p.Query, -1) {
+	for _, m := range reStringArg.FindAllStringSubmatch(query, -1) {
 		vars[m[1]] = m[2]
 	}
-	for _, m := range reNumberArg.FindAllStringSubmatch(p.Query, -1) {
+	for _, m := range reNumberArg.FindAllStringSubmatch(query, -1) {
 		if n, err := strconv.ParseInt(m[2], 10, 64); err == nil {
 			vars[m[1]] = n
 		}
@@ -272,7 +280,7 @@ func gqlParseQuery(payload json.RawMessage) (*gqlOperation, error) {
 		vars[k] = v
 	}
 
-	return &gqlOperation{name: name, variables: vars, query: p.Query}, nil
+	return &gqlOperation{name: name, variables: vars, query: query}, nil
 }
 
 // gqlString reads a string variable, tolerating the json.Number/float64 forms
