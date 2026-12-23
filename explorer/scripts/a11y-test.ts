@@ -109,6 +109,9 @@ async function runTests() {
           Object.entries(byImpact).forEach(([impact, count]) => {
             console.log(`    ${impact}: ${count} violation(s)`);
           });
+          r.violations.forEach((v) => {
+            console.log(`      - ${v.id} (${v.impact}, ${v.nodes} node(s))`);
+          });
         });
       process.exit(1);
     }
