@@ -14,10 +14,11 @@ import {
   type ErrorState,
 } from '../../../lib/errors';
 import type { Network, SorobanEvent } from '../../../lib/types';
+import { NETWORK_COOKIE, resolveNetwork } from '../../../lib/network';
 
 const { address } = Astro.params as { address: string };
 const rawNetwork = Astro.url.searchParams.get('network');
-const network: Network = rawNetwork === 'mainnet' ? 'mainnet' : 'testnet';
+const network: Network = resolveNetwork(rawNetwork, Astro.cookies.get(NETWORK_COOKIE)?.value);
 const topic0Filter = Astro.url.searchParams.get('topic0') ?? '';
 const ledgerFrom = Astro.url.searchParams.get('ledgerFrom') ?? '';
 const ledgerTo = Astro.url.searchParams.get('ledgerTo') ?? '';
@@ -159,18 +160,16 @@ function filterUrl(overrides: Record<string, string>): string {
     >
       Copy address
     </button>
+    <span id="copy-status" role="status" aria-live="polite" class="text-xs text-indigo-300 sm:max-w-56"></span>
   </div>
 
-  <!-- Live stream status and accessibility status -->
+  <!-- Live stream status -->
+  {isValidContractId(address) && !filtered && (
     <div class="mb-5 flex items-center justify-between gap-3 flex-wrap">
-    {isValidContractId(address) && !filtered && (
-      <div class="inline-flex items-center gap-2" aria-live="polite">
-        <span id="stream-status" data-status="connecting"></span>
-        <span id="stream-notice"></span>
+      <span id="stream-status" data-status="connecting" class="inline-flex items-center gap-2" aria-live="polite"></span>
+      <span id="stream-notice" aria-live="polite"></span>
     </div>
   )}
-    <span id="copy-status" role="status" aria-live="polite" class="text-xs text-indigo-400"></span>
-  </div>
 
   <!-- Error state -->
   {errorState && !events.length && (
@@ -341,16 +340,21 @@ function filterUrl(overrides: Record<string, string>): string {
 </script>
 
 <script>
-  import { copyToClipboard } from '../../../lib/clipboard';
+  import { copyWithFeedback } from '../../../lib/clipboard';
   import { INLINE_COPY } from '../../../lib/errors';
 
-  // Copy address button
+  // Copy address button: the shared helper announces the result in #copy-status
+  // and selects the address when the browser refuses to copy.
   const copyBtn = document.getElementById('copy-address') as HTMLButtonElement | null;
-  const statusEl = document.getElementById('copy-status') as HTMLElement | null;
-  if (copyBtn && statusEl) {
+  const copyStatus = document.getElementById('copy-status');
+  if (copyBtn && copyStatus) {
     copyBtn.addEventListener('click', async () => {
-      const addr = copyBtn.dataset.address ?? '';
-      await copyToClipboard(addr, statusEl, 'Address copied!');
+      await copyWithFeedback(
+        copyBtn.dataset.address ?? '',
+        copyStatus,
+        'Address copied',
+        document.getElementById('contract-address'),
+      );
     });
   }
 

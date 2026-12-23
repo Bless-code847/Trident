@@ -1,35 +1,35 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { copyToClipboard } from './clipboard';
+import { describe, expect, it, vi } from 'vitest';
+import { copyText } from './clipboard';
 
-describe('copyToClipboard', () => {
-  let statusElement: HTMLElement;
-
-  beforeEach(() => {
-    statusElement = document.createElement('span');
-    vi.useFakeTimers();
-    navigator.clipboard = { writeText: vi.fn() } as any;
-    document.execCommand = vi.fn();
+describe('copyText', () => {
+  it('uses the Clipboard API when it works', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const execCopy = vi.fn();
+    expect(await copyText('GABC', { writeText, execCopy })).toBe('copied');
+    expect(writeText).toHaveBeenCalledWith('GABC');
+    expect(execCopy).not.toHaveBeenCalled();
   });
 
-  it('copies successfully using API', async () => {
-    (navigator.clipboard.writeText as any).mockResolvedValue(undefined);
-    await copyToClipboard('test', statusElement, 'Success');
-    expect(statusElement.textContent).toBe('Success');
-    vi.advanceTimersByTime(2000);
-    expect(statusElement.textContent).toBe('');
+  it('falls back to execCommand when the Clipboard API is denied', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    const execCopy = vi.fn().mockReturnValue(true);
+    expect(await copyText('GABC', { writeText, execCopy })).toBe('copied');
+    expect(execCopy).toHaveBeenCalledWith('GABC');
   });
 
-  it('falls back to execCommand on failure', async () => {
-    (navigator.clipboard.writeText as any).mockRejectedValue(new Error('fail'));
-    (document.execCommand as any).mockReturnValue(true);
-    await copyToClipboard('test', statusElement, 'Success');
-    expect(statusElement.textContent).toBe('Success');
+  it('falls back to execCommand when the Clipboard API is missing', async () => {
+    const execCopy = vi.fn().mockReturnValue(true);
+    expect(await copyText('GABC', { execCopy })).toBe('copied');
   });
 
-  it('shows manual hint on total failure', async () => {
-    (navigator.clipboard.writeText as any).mockRejectedValue(new Error('fail'));
-    (document.execCommand as any).mockReturnValue(false);
-    await copyToClipboard('test', statusElement, 'Success');
-    expect(statusElement.textContent).toBe('Manual copy: Ctrl+C / ⌘C');
+  it('asks for a manual copy when every path fails', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    const execCopy = vi.fn().mockReturnValue(false);
+    expect(await copyText('GABC', { writeText, execCopy })).toBe('manual');
+    const throwing = vi.fn(() => {
+      throw new Error('blocked');
+    });
+    expect(await copyText('GABC', { execCopy: throwing })).toBe('manual');
+    expect(await copyText('GABC', {})).toBe('manual');
   });
 });

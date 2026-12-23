@@ -14,10 +14,11 @@ import {
 import { eventPath, eventRedirectTarget } from '../../../../lib/event-url';
 import { truncate, stellarExpertBase, tryFormatJson } from '../../../../lib/format';
 import type { Network } from '../../../../lib/types';
+import { NETWORK_COOKIE, resolveNetwork } from '../../../../lib/network';
 
 const { address, id } = Astro.params as { address: string; id: string };
 const rawNetwork = Astro.url.searchParams.get('network');
-const network: Network = rawNetwork === 'mainnet' ? 'mainnet' : 'testnet';
+const network: Network = resolveNetwork(rawNetwork, Astro.cookies.get(NETWORK_COOKIE)?.value);
 
 const expertBase = stellarExpertBase(network);
 const shortAddr = truncate(address);
@@ -111,10 +112,10 @@ const ogDescription = event
         >
           Share ↗
         </button>
+        <span id="share-status" role="status" aria-live="polite" class="text-xs text-indigo-300"></span>
       </div>
 
       <!-- Details card -->
-      <span id="copy-status" role="status" aria-live="polite" class="text-xs text-indigo-400 block mb-2"></span>
       <div class="rounded-lg border border-gray-800 divide-y divide-gray-800">
         {[
           { label: 'Event ID', value: event.id, mono: true },
@@ -168,13 +169,13 @@ const ogDescription = event
 </Base>
 
 <script>
-  import { copyToClipboard } from '../../../../lib/clipboard';
+  import { copyWithFeedback } from '../../../../lib/clipboard';
 
   const shareBtn = document.getElementById('share-btn') as HTMLButtonElement | null;
-  const statusEl = document.getElementById('copy-status') as HTMLElement | null;
-  if (shareBtn && statusEl) {
+  const shareStatus = document.getElementById('share-status');
+  if (shareBtn && shareStatus) {
     shareBtn.addEventListener('click', async () => {
-      await copyToClipboard(window.location.href, statusEl, 'Link copied!');
+      await copyWithFeedback(window.location.href, shareStatus, 'Link copied');
     });
   }
 </script>

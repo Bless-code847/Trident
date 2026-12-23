@@ -220,14 +220,29 @@ impl Config {
         let explicit_network = std::env::var("NETWORK")
             .ok()
             .filter(|v| !v.trim().is_empty());
+        let explicit_network = std::env::var("NETWORK")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+        let network = explicit_network.clone().unwrap_or_else(|| "testnet".into());
         validate_network_against_rpc(explicit_network.as_deref(), &stellar_rpc_urls)?;
-        let network = match normalize_network(explicit_network.as_deref().unwrap_or("testnet").trim()) {
+        // Normalise exactly once, here (issue #736). Every later consumer —
+        // the cursor key, the network column on every write, the passphrase
+        // default and the RPC timeout defaults — reads this one value, so an
+        // alias like `pubnet` cannot produce a `latest_ledger_cursor:pubnet`
+        // lookup (migration 0033 seeds only the normalised key) or a row that
+        // violates the 0031 CHECK constraint. `normalize_network` is also what
+        // the replay subcommand uses, so daemon and replay accept exactly the
+        // same set; both are a subset of the constraint's values.
+        let network =
+            match normalize_network(explicit_network.as_deref().unwrap_or("testnet").trim()) {
                 Ok(normalised) => normalised,
                 Err(e) => {
                     errors.push(e);
+                    // Placeholder: `errors` is non-empty, so from_env bails below.
                     String::new()
                 }
             };
+
         // Network passphrase for SAC contract id derivation (issue #262).
         let network_passphrase = match std::env::var("NETWORK_PASSPHRASE") {
             Ok(v) if !v.is_empty() => v,
@@ -470,9 +485,21 @@ impl Config {
         }
 
         // ── Optional settings (parsed but not fatal on failure) ──────────────
-        let index_diagnostic = std::env::var("INDEX_DIAGNOSTIC")
-            .map(|v| v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+        // Strict boolean: `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off`.
+        // Anything else is a startup error instead of silently meaning `false`
+        // (issue #630).
+        let index_diagnostic = match std::env::var("INDEX_DIAGNOSTIC") {
+            Ok(raw) => match parse_bool_flag(&raw) {
+                Some(v) => v,
+                None => {
+                    errors.push(format!(
+                        "[indexer] INDEX_DIAGNOSTIC={raw:?} is not a boolean (use true/false, 1/0, yes/no or on/off)"
+                    ));
+                    false
+                }
+            },
+            Err(_) => false,
+        };
 
         // Enabled unless explicitly turned off: the reconciler is the proof
         // that indexed data matches the chain, so it defaults on (issue #511).
@@ -1028,6 +1055,16 @@ fn parse_bounded_u64(key: &str, default: u64, min: u64, max: u64) -> Result<u64,
 /// `EVENT_RETENTION_DAYS`, where unset disables retention — can reuse the same
 /// bounds checks and messages without inheriting that function's
 /// substitute-the-default-when-unset behaviour (issue #738).
+/// Parse a boolean env flag. Returns `None` for anything that is not an
+/// unambiguous true/false spelling. An empty value counts as unset (false).
+fn parse_bool_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "false" | "0" | "no" | "off" => Some(false),
+        "true" | "1" | "yes" | "on" => Some(true),
+        _ => None,
+    }
+}
+
 fn parse_bounded_u64_raw(key: &str, raw: &str, min: u64, max: u64) -> Result<u64, TridentError> {
     let v: u64 = raw.parse().map_err(|_| {
         TridentError::config(anyhow::anyhow!(
@@ -1058,6 +1095,19 @@ fn parse_pool_size(key: &str, default: u32) -> Result<u32, TridentError> {
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn bool_flag_accepts_common_spellings_and_rejects_the_rest() {
+        for v in ["true", "TRUE", "1", "yes", "On"] {
+            assert_eq!(parse_bool_flag(v), Some(true), "{v}");
+        }
+        for v in ["false", "0", "no", "off", ""] {
+            assert_eq!(parse_bool_flag(v), Some(false), "{v}");
+        }
+        for v in ["ture", "2", "enabled"] {
+            assert_eq!(parse_bool_flag(v), None, "{v}");
+        }
+    }
 
     #[test]
     fn unset_network_with_mainnet_url_fails() {
