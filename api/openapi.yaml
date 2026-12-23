@@ -1383,6 +1383,156 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /v1/admin/backfill-jobs:
+    get:
+      summary: List backfill jobs
+      description: >-
+        Keyset-paginated list of backfill_jobs rows (admin only, issue
+        #1024), optionally filtered by status and/or network.
+      operationId: listAdminBackfillJobs
+      tags:
+        - Admin
+      security:
+        - AdminKey: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, running, done, failed]
+        - name: network
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Opaque pagination cursor from a previous page's next_cursor
+      responses:
+        "200":
+          description: One page of backfill jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListBackfillJobsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequestsIPOnly"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      summary: Enqueue a backfill job
+      description: >-
+        Manually enqueue a ledger range for crates/backfill to process
+        (admin only, issue #1024). Validates from <= to, the range against a
+        maximum span, and that to is not above the indexed tip. Rejects (does
+        not merge) any request whose range overlaps an existing
+        pending/running job for the same network.
+      operationId: createAdminBackfillJob
+      tags:
+        - Admin
+      security:
+        - AdminKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBackfillJobRequest"
+      responses:
+        "201":
+          description: Job enqueued
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/Idempotent-Replayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackfillJobResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
+        "409":
+          description: >-
+            Either the Idempotency-Key conflict (see Conflict response), or
+            an existing pending/running job already covers an overlapping
+            range.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequestsIPOnly"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/admin/backfill-jobs/{id}/retry:
+    post:
+      summary: Retry a backfill job
+      description: >-
+        Resets a `failed` job to `pending`, or a `running` job whose
+        claimed_at is older than the worker lease window, so a worker
+        re-claims it (admin only, issue #1024). A `pending` job, a `done`
+        job, or a `running` job still within its lease is rejected with 409
+        rather than silently no-op'd.
+      operationId: retryAdminBackfillJob
+      tags:
+        - Admin
+      security:
+        - AdminKey: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Job reset to pending
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackfillJobResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
+        "409":
+          description: Job not found, or not eligible for retry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequestsIPOnly"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /v1/contracts/{id}/call:
     post:
       summary: Simulate a read-only contract call
@@ -2608,6 +2758,91 @@ components:
         created_at:
           type: string
           format: date-time
+
+    BackfillJobResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - from_ledger
+        - to_ledger
+        - network
+        - status
+        - reason
+        - claimed_at
+        - completed_at
+        - error
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        from_ledger:
+          type: integer
+          format: int64
+        to_ledger:
+          type: integer
+          format: int64
+        network:
+          type: string
+        status:
+          type: string
+          enum: [pending, running, done, failed]
+        reason:
+          type: string
+          nullable: true
+          description: Operator-supplied reason for a manually enqueued job; null for jobs the indexer's own gap scan creates.
+        claimed_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    ListBackfillJobsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - jobs
+        - has_more
+        - next_cursor
+      properties:
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackfillJobResponse"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: string
+          nullable: true
+    CreateBackfillJobRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - fromLedger
+        - toLedger
+        - network
+        - reason
+      properties:
+        fromLedger:
+          type: integer
+          format: int64
+        toLedger:
+          type: integer
+          format: int64
+        network:
+          type: string
+        reason:
+          type: string
+          description: Why this range is being enqueued by hand; written to the job row for later audit.
 
     ContractCallRequest:
       type: object

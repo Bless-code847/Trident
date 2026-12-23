@@ -122,6 +122,21 @@ func routeBindings() []routeBinding {
 		documented("GET", "/v1/admin/keys/{id}/usage-rollup", func(d routeDeps) http.Handler {
 			return handlers.AdminKeyUsageRollup(d.adminCfg)
 		}),
+		// Admin backfill-jobs API (issue #1024): list/enqueue/retry
+		// crates/backfill ranges without hand-run SQL against production.
+		documented("GET", "/v1/admin/backfill-jobs", func(d routeDeps) http.Handler {
+			return handlers.ListBackfillJobs(d.adminCfg)
+		}),
+		documented("POST", "/v1/admin/backfill-jobs", func(d routeDeps) http.Handler {
+			// Idempotency wraps creation the same way as CreateContract/
+			// CreateAPIKey (issue #225): a retried enqueue must not queue
+			// the same range twice.
+			return middleware.Idempotency(d.redisClient, middleware.DefaultIdempotencyTTL)(
+				handlers.CreateBackfillJob(d.adminCfg))
+		}),
+		documented("POST", "/v1/admin/backfill-jobs/{id}/retry", func(d routeDeps) http.Handler {
+			return handlers.RetryBackfillJob(d.adminCfg)
+		}),
 		documented("GET", "/v1/usage", func(d routeDeps) http.Handler {
 			return handlers.KeyUsage(handlers.UsageConfig{DB: d.pool})
 		}),
