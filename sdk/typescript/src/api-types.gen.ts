@@ -75,7 +75,7 @@ export interface paths {
         };
         /**
          * List Soroban contract events
-         * @description Query events with optional filtering by contract, topics, and ledger range
+         * @description Query events with optional filtering by contract, topics, event type, and ledger range
          */
         get: operations["listEvents"];
         put?: never;
@@ -1441,6 +1441,8 @@ export interface operations {
                 ledgerFrom?: number;
                 /** @description Upper bound of ledger range (inclusive) */
                 ledgerTo?: number;
+                /** @description Filter by event type. Omit to return all types. */
+                event_type?: "contract" | "system" | "diagnostic";
                 /** @description Maximum number of events to return */
                 limit?: number;
                 /** @description Opaque pagination cursor from previous response's next_cursor (for next page) */

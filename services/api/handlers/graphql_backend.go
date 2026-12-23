@@ -56,6 +56,11 @@ func (b *GraphQLBackend) ListEvents(ctx context.Context, req ws.EventsQuery) (ws
 		}
 	}
 
+	eventType, verr := validation.ValidateEventType("eventType", req.EventType)
+	if verr != nil {
+		return ws.EventsPage{}, ws.NewBackendError(httputil.INVALID_ARGUMENT, verr.Message)
+	}
+
 	grpcReq := &gen.ListEventsRequest{
 		ContractId: req.ContractID,
 		Topic_0:    req.Topic0,
@@ -63,6 +68,7 @@ func (b *GraphQLBackend) ListEvents(ctx context.Context, req ws.EventsQuery) (ws
 		Cursor:     pagingToken,
 		Limit:      uint32(req.Limit),
 		Network:    req.Network,
+		EventType:  eventType,
 	}
 	if req.LedgerFrom != nil {
 		grpcReq.LedgerFrom = uint64(*req.LedgerFrom)

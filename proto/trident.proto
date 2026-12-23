@@ -90,6 +90,10 @@ message ListEventsRequest {
   // Network scope derived from the authenticated API key ("testnet" | "mainnet").
   // Enforced server-side; cannot be overridden by the caller.
   string network = 8;
+
+  // Filter by event type: "contract" | "system" | "diagnostic".
+  // Empty string means all types.
+  string event_type = 9;
 }
 
 message ListEventsResponse {

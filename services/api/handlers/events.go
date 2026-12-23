@@ -45,6 +45,13 @@ func SetEventsClient(client gen.EventsClient) {
 	eventsClient = client
 }
 
+// listEventsQueryParams are the query parameters GET /v1/events accepts. Every
+// one must change the gRPC request: a filter that is accepted but not forwarded
+// returns unfiltered data with a 200 (issue #950).
+var listEventsQueryParams = []string{
+	"limit", "ledgerFrom", "ledgerTo", "contractId", "cursor", "event_type", "topic0", "topic1",
+}
+
 // ListEvents handles GET /v1/events (issues #42, #44, #143).
 //
 // Validates query parameters and decodes the opaque pagination cursor before
@@ -58,9 +65,7 @@ func ListEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// An unrecognised parameter is a client bug — a typo'd `limitt` silently
 	// changing the page size hides it — so it is rejected, not ignored (#222).
-	if verr := validation.RejectUnknownParams(
-		q, "limit", "ledgerFrom", "ledgerTo", "contractId", "cursor", "event_type", "topic0", "topic1",
-	); verr != nil {
+	if verr := validation.RejectUnknownParams(q, listEventsQueryParams...); verr != nil {
 		httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
 		return
 	}
@@ -101,6 +106,7 @@ func ListEvents(w http.ResponseWriter, r *http.Request) {
 		Cursor:     pagingToken,
 		Limit:      uint32(params.Limit),
 		Network:    network,
+		EventType:  params.EventType,
 	}
 
 	if params.LedgerFrom != nil {

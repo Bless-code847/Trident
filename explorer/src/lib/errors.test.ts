@@ -1,27 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { ErrorType, getErrorState, pageStatusForUpstream, setErrorResponse } from './errors';
+import { ErrorType, classifyUpstream, getErrorState, setErrorResponse } from './errors';
 
 function response() {
   return { status: 200, headers: new Headers() };
 }
 
-describe('pageStatusForUpstream', () => {
+describe('classifyUpstream', () => {
   it.each([
-    ['malformed event id (API 400)', 400, 400],
-    ['event or contract not found', 404, 404],
-    ['upstream rate limit', 429, 429],
-    ['API key missing', 401, 500],
-    ['API key invalid', 403, 500],
-    ['API unreachable', 0, 502],
-    ['API 500', 500, 502],
-    ['API 502', 502, 502],
-    ['API 503', 503, 503],
-  ])('%s -> %i', (_label, upstream, expected) => {
-    expect(pageStatusForUpstream(upstream)).toBe(expected);
-  });
-
-  it('treats non-API failures such as timeouts as a bad gateway', () => {
-    expect(pageStatusForUpstream(undefined)).toBe(502);
+    ['API unreachable', 0, ErrorType.UNREACHABLE, ErrorType.UNREACHABLE, 502],
+    ['malformed event id (API 400)', 400, ErrorType.API_ERROR, ErrorType.INVALID_EVENT_ID, 400],
+    ['API key missing', 401, ErrorType.NOT_CONFIGURED, ErrorType.NOT_CONFIGURED, 500],
+    ['API key invalid', 403, ErrorType.NOT_CONFIGURED, ErrorType.NOT_CONFIGURED, 500],
+    ['event or contract not found', 404, ErrorType.NOT_FOUND, ErrorType.EVENT_NOT_FOUND, 404],
+    ['upstream rate limit', 429, ErrorType.RATE_LIMITED, ErrorType.RATE_LIMITED, 429],
+    ['API 500', 500, ErrorType.API_ERROR, ErrorType.API_ERROR, 502],
+    ['API 502', 502, ErrorType.API_ERROR, ErrorType.API_ERROR, 502],
+    ['API 503', 503, ErrorType.API_ERROR, ErrorType.API_ERROR, 503],
+    ['API gateway timeout', 504, ErrorType.TIMEOUT, ErrorType.TIMEOUT, 502],
+    ['non-API failure', undefined, ErrorType.UNKNOWN, ErrorType.UNKNOWN, 502],
+  ])('%s', (_label, upstream, contract, event, pageStatus) => {
+    expect(classifyUpstream(upstream)).toEqual({ type: contract, pageStatus });
+    expect(classifyUpstream(upstream, 'event')).toEqual({ type: event, pageStatus });
   });
 });
 

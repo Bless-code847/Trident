@@ -335,6 +335,7 @@ export class TridentClient {
         params.ledgerTo,
         params.limit,
         params.after,
+        params.eventType,
       );
     }
 

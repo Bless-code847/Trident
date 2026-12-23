@@ -78,6 +78,29 @@ describe("GraphQLTransport", () => {
     expect(event.topics).toContain("transfer");
   });
 
+  it("sends the eventType filter", async () => {
+    let body: { query: string; variables: Record<string, unknown> } | undefined;
+    server.use(
+      http.post("http://localhost:3000/graphql", async ({ request }) => {
+        body = (await request.json()) as typeof body;
+        return HttpResponse.json({
+          data: { events: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+        });
+      }),
+    );
+    const client = new TridentClient({
+      apiUrl: "http://localhost:3000",
+      apiKey: "test_key",
+      network: "testnet",
+      transport: "graphql",
+    });
+
+    await client.queryEvents({ eventType: "diagnostic" });
+
+    expect(body?.variables.eventType).toBe("diagnostic");
+    expect(body?.query).toContain("eventType: $eventType");
+  });
+
   it("should handle GraphQL errors", async () => {
     server.use(
       http.post("http://localhost:3000/graphql", () => {

@@ -1,0 +1,19 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+/** Link that opens in a new tab, and says so visually and to screen readers. */
+type Props = Omit<HTMLAttributes<'a'>, 'target' | 'rel'> & { href: string };
+
+const { href, ...attrs } = Astro.props;
+---
+
+<a href={href} target="_blank" rel="noopener noreferrer" {...attrs}
+  ><slot /><svg
+    class="ml-1 inline-block h-3 w-3 align-baseline"
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    aria-hidden="true"><path d="M4 2.5H2.5v7h7V8M6.5 2h3.5v3.5M10 2 5.5 6.5"></path></svg
+  ><span class="sr-only"> (opens in a new tab)</span></a
+>
