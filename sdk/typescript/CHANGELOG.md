@@ -49,3 +49,9 @@ Given a version `MAJOR.MINOR.PATCH`:
 
 - `queryEvents({ eventType })` now filters results. The API ignored the
   parameter, and the GraphQL transport did not send it.
+- `verifySignature` now rejects an `X-Trident-Timestamp` with trailing
+  non-numeric characters (e.g. `"1700000000abc"`), instead of silently
+  accepting it via `parseInt`'s leading-numeric-prefix parsing. This matches
+  the strict timestamp parsing the Go, Python and Rust SDKs already had —
+  without the fix, a receiver on this SDK could verify a signature the other
+  three SDKs would reject (issue #1015).
