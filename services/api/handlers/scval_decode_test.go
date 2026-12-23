@@ -25,7 +25,10 @@ func i64Val(n int64) xdr.ScVal {
 }
 
 func u128Val(v uint64) xdr.ScVal {
-	parts := xdr.UInt128Parts{Hi: xdr.Uint64(v >> 64), Lo: xdr.Uint64(v)}
+	// v is a uint64, so it always fits entirely in Lo; Hi is always 0 here
+	// (a v >> 64 shift would be a vet error: the shift count equals the
+	// full width of v's type).
+	parts := xdr.UInt128Parts{Hi: 0, Lo: xdr.Uint64(v)}
 	return xdr.ScVal{Type: xdr.ScValTypeScvU128, U128: &parts}
 }
 
