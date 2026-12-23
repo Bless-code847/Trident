@@ -11,6 +11,7 @@ import (
 	"github.com/Depo-dev/trident/services/api/cursor"
 	"github.com/Depo-dev/trident/services/api/internal/httputil"
 	"github.com/Depo-dev/trident/services/api/middleware"
+	"github.com/Depo-dev/trident/services/api/validation"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -122,6 +123,12 @@ func CreateContract(cfg ContractConfig) http.HandlerFunc {
 	}
 }
 
+// Page-size bounds for GET /v1/admin/contracts.
+const (
+	contractListDefaultLimit = 100
+	contractListMaxLimit     = 200
+)
+
 // ListContracts handles GET /v1/admin/contracts.
 // Admin-auth required. Returns a keyset-paginated list of registered contracts.
 func ListContracts(cfg ContractConfig) http.HandlerFunc {
@@ -136,12 +143,20 @@ func ListContracts(cfg ContractConfig) http.HandlerFunc {
 			return
 		}
 
-		limit := 100
-		if l := r.URL.Query().Get("limit"); l != "" {
-			if n, err := parseInt(l); err == nil && n > 0 && n <= 200 {
-				limit = n
-			}
+		// Same contract as GET /v1/events (#222, #953): an unknown parameter
+		// or an out-of-range limit is a client bug, so it is rejected rather
+		// than silently replaced with the default page size.
+		q := r.URL.Query()
+		if verr := validation.RejectUnknownParams(q, "limit", "cursor"); verr != nil {
+			httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
+			return
 		}
+		limit64, verr := validation.ValidateLimit("limit", q.Get("limit"), 1, contractListMaxLimit, contractListDefaultLimit)
+		if verr != nil {
+			httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
+			return
+		}
+		limit := int(limit64)
 
 		// Opaque cursor (issue #220): id alone is the keyset (indexed_contracts.id
 		// is a UUID primary key, already unique — no composite tiebreaker
@@ -149,7 +164,7 @@ func ListContracts(cfg ContractConfig) http.HandlerFunc {
 		// bound the raw cursor query param directly as the id, so a client
 		// could construct or tamper with a cursor by hand.
 		var cursorID *string
-		if raw := r.URL.Query().Get("cursor"); raw != "" {
+		if raw := q.Get("cursor"); raw != "" {
 			decoded, err := cursor.Decode(raw)
 			if err != nil {
 				httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, "cursor is not a valid pagination cursor")
