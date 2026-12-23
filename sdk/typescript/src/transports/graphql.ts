@@ -4,8 +4,8 @@ import { SorobanEventSchema } from "../index.js";
 
 // GraphQL query for listing events with pagination
 const EVENTS_QUERY = `
-  query GetEvents($contractId: String, $topic0: String, $topic1: String, $fromLedger: Int, $toLedger: Int, $first: Int, $after: String) {
-    events(contractId: $contractId, topic0: $topic0, topic1: $topic1, fromLedger: $fromLedger, toLedger: $toLedger, first: $first, after: $after) {
+  query GetEvents($contractId: String, $topic0: String, $topic1: String, $fromLedger: Int, $toLedger: Int, $first: Int, $after: String, $eventType: String) {
+    events(contractId: $contractId, topic0: $topic0, topic1: $topic1, fromLedger: $fromLedger, toLedger: $toLedger, first: $first, after: $after, eventType: $eventType) {
       edges {
         cursor
         node {
@@ -180,6 +180,7 @@ export class GraphQLTransport {
     toLedger?: number,
     limit?: number,
     after?: string,
+    eventType?: string,
   ) {
     const variables: Record<string, unknown> = {};
     if (contractId) variables.contractId = contractId;
@@ -188,6 +189,7 @@ export class GraphQLTransport {
     if (fromLedger !== undefined) variables.fromLedger = fromLedger;
     if (toLedger !== undefined) variables.toLedger = toLedger;
     if (limit !== undefined) variables.first = limit;
+    if (eventType) variables.eventType = eventType;
     if (after) variables.after = after;
 
     const result = await this.request<EventsQueryResult>(EVENTS_QUERY, variables);

@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { ApiError, listEvents } from "../../lib/api";
 import { isValidContractId } from "../../lib/contracts";
+import { ErrorType, classifyUpstream, getErrorState } from "../../lib/errors";
 import { probeContractOnChain } from "../../lib/soroban";
 import type { ExplorerEventsResponse, Network, UnreachableReason } from "../../lib/types";
 
@@ -31,7 +32,7 @@ export const GET: APIRoute = async ({ url }) => {
       events: [],
       has_more: false,
       next_cursor: null,
-      message: "That address is not a valid Stellar contract id.",
+      message: getErrorState(ErrorType.INVALID_CONTRACT).message,
     } satisfies ExplorerEventsResponse, 400);
   }
 
@@ -61,8 +62,7 @@ export const GET: APIRoute = async ({ url }) => {
         return json({
           ...base,
           status: "not_indexed",
-          message:
-            "This contract is emitting events on the Stellar network, but Trident has not indexed any of them yet.",
+          message: getErrorState(ErrorType.INDEXER_BEHIND).message,
         } satisfies ExplorerEventsResponse);
       }
       if (probe.status === "invalid_contract") {
@@ -71,7 +71,7 @@ export const GET: APIRoute = async ({ url }) => {
           events: [],
           has_more: false,
           next_cursor: null,
-          message: "That address is not a valid Stellar contract id.",
+          message: getErrorState(ErrorType.INVALID_CONTRACT).message,
         } satisfies ExplorerEventsResponse, 400);
       }
     }
@@ -80,9 +80,7 @@ export const GET: APIRoute = async ({ url }) => {
       ...base,
       status: "no_events",
       filtered,
-      message: filtered
-        ? "No events match the active filters for this contract."
-        : "Trident has not recorded any events for this contract yet.",
+      message: getErrorState(filtered ? ErrorType.EMPTY_RESULT : ErrorType.NO_DATA).message,
     } satisfies ExplorerEventsResponse);
   } catch (err) {
     if (!(err instanceof ApiError)) {
@@ -92,7 +90,7 @@ export const GET: APIRoute = async ({ url }) => {
         events: [],
         has_more: false,
         next_cursor: null,
-        message: "Could not reach the Trident indexer. Please retry.",
+        message: getErrorState(ErrorType.UNREACHABLE).message,
       } satisfies ExplorerEventsResponse, 502);
     }
 
@@ -103,7 +101,7 @@ export const GET: APIRoute = async ({ url }) => {
         events: [],
         has_more: false,
         next_cursor: null,
-        message: "That address is not a valid Stellar contract id.",
+        message: getErrorState(ErrorType.INVALID_CONTRACT).message,
       } satisfies ExplorerEventsResponse, 400);
     }
     if (status === 404) {
@@ -112,7 +110,7 @@ export const GET: APIRoute = async ({ url }) => {
         events: [],
         has_more: false,
         next_cursor: null,
-        message: "We couldn't find anything at that address.",
+        message: getErrorState(ErrorType.NOT_FOUND).message,
       } satisfies ExplorerEventsResponse, 404);
     }
 
@@ -121,17 +119,6 @@ export const GET: APIRoute = async ({ url }) => {
     else if (status === 401 || status === 403 || code === "UNAUTHORIZED")
       reason = "unauthorized";
     else if (status === 0 || code === "NETWORK") reason = "network";
-
-    const messages: Record<UnreachableReason, string> = {
-      rate_limited:
-        "You are browsing faster than the explorer is allowed to — rate limiting kicked in. It will recover on its own in a moment.",
-      unauthorized:
-        "The explorer's server key is not configured. This is on us, not you.",
-      network:
-        "Could not reach the Trident indexer. Please check your connection and retry.",
-      timeout: "The Trident indexer took too long to answer. Please retry.",
-      down: "The Trident indexer is temporarily unavailable. Please try again shortly.",
-    };
 
     const httpStatus =
       reason === "rate_limited" ? 429 : reason === "unauthorized" ? status : 502;
@@ -143,7 +130,7 @@ export const GET: APIRoute = async ({ url }) => {
         events: [],
         has_more: false,
         next_cursor: null,
-        message: messages[reason],
+        message: getErrorState(classifyUpstream(status).type).message,
       } satisfies ExplorerEventsResponse,
       httpStatus,
     );

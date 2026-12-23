@@ -17,8 +17,8 @@ const PROBE_LEDGER_WINDOW = 1000;
 const CACHE_TTL_MS = 60_000;
 
 export type OnChainProbeResult =
-  | { status: 'has_events' }
-  | { status: 'no_events' }
+  | { status: 'has_events'; currentLedger?: number }
+  | { status: 'no_events'; currentLedger?: number }
   | { status: 'invalid_contract' }
   | { status: 'inconclusive' };
 
@@ -81,7 +81,7 @@ async function runProbe(network: Network, contractId: string): Promise<OnChainPr
     });
 
     if (Array.isArray(result?.events)) {
-      return result.events.length > 0 ? { status: 'has_events' } : { status: 'no_events' };
+      return result.events.length > 0 ? { status: 'has_events', currentLedger: seq } : { status: 'no_events', currentLedger: seq };
     }
     return { status: 'inconclusive' };
   } catch (err) {

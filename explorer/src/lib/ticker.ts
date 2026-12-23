@@ -1,3 +1,4 @@
+import { INLINE_COPY } from './errors';
 import { relativeTime, truncate } from './format';
 import { pollWhileVisible } from './poll';
 import type { Network } from './types';
@@ -103,7 +104,7 @@ function unavailableHtml(message: string): string {
 function emptyHtml(): string {
   return `
     <li class="text-gray-400 text-sm py-4 text-center">
-      No recent events on the Stellar ${network} network right now. Check back shortly.
+      ${INLINE_COPY.tickerEmpty(network)}
     </li>`.trim();
 }
 
@@ -129,11 +130,11 @@ async function pollTicker(showSkeleton = false): Promise<void> {
       }
     } else {
       setDot('unavailable');
-      ul.innerHTML = unavailableHtml(data.message ?? 'The recent-events feed is unavailable right now.');
+      ul.innerHTML = unavailableHtml(data.message ?? INLINE_COPY.tickerUnavailable);
     }
   } catch {
     setDot('unavailable');
-    ul.innerHTML = unavailableHtml('Could not load recent events. Check your connection.');
+    ul.innerHTML = unavailableHtml(INLINE_COPY.tickerOffline);
   } finally {
     busy = false;
   }

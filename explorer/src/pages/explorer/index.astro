@@ -1,6 +1,8 @@
 ---
 import Base from '../../layouts/Base.astro';
+import ExternalLink from '../../components/ExternalLink.astro';
 import { listEvents } from '../../lib/api';
+import { INLINE_COPY } from '../../lib/errors';
 import { truncate, relativeTime } from '../../lib/format';
 import type { Network } from '../../lib/types';
 
@@ -14,11 +16,13 @@ if (searchQuery) {
 }
 
 let recentEvents: Awaited<ReturnType<typeof listEvents>>['events'] = [];
+let tickerFallback = INLINE_COPY.tickerEmpty(network);
 try {
   const result = await listEvents({ limit: 10, network });
   recentEvents = result.events;
 } catch {
-  // non-critical — ticker is empty on API failure
+  // non-critical — the ticker says so and the client retries
+  tickerFallback = INLINE_COPY.tickerUnavailable;
 }
 ---
 
@@ -97,7 +101,7 @@ try {
     <ul id="event-ticker" class="space-y-1.5" aria-live="polite" aria-label="Recent events">
       {
         recentEvents.length === 0 ? (
-          <li class="text-gray-500 text-sm py-4 text-center">No recent events.</li>
+          <li class="text-gray-500 text-sm py-4 text-center">{tickerFallback}</li>
         ) : (
           recentEvents.map((e) => (
             <li class="flex items-center gap-4 bg-gray-900 rounded-lg px-4 py-2.5 text-sm hover:bg-gray-800 transition-colors">
@@ -131,16 +135,14 @@ try {
   <!-- CTA -->
   <section class="mt-16 text-center text-sm text-gray-400">
     Need programmatic access?
-    <a
+    <ExternalLink
       href="https://app.trident.dev/signup"
-      class="text-indigo-400 hover:text-indigo-300 hover:underline"
-      target="_blank"
-      rel="noopener noreferrer">Get an API key</a
-    > for higher rate limits and real-time subscriptions.
+      class="text-indigo-400 hover:text-indigo-300 hover:underline">Get an API key</ExternalLink> for higher rate limits and real-time subscriptions.
   </section>
 </Base>
 
 <script>
+  import '../../lib/ticker';
   import { pollWhileVisible } from '../../lib/poll';
 
   // Enhance search form: navigate to path-based URL
@@ -185,17 +187,7 @@ try {
   }
 
   async function pollTicker() {
-    try {
-      const res = await fetch(`/api/recent-events.json?network=${network}`);
-      if (!res.ok) return;
-      const events: Parameters<typeof renderEvent>[0][] = await res.json();
-      const ul = document.getElementById('event-ticker');
-      if (ul && events.length) {
-        ul.innerHTML = events.map(renderEvent).join('');
-      }
-    } catch {
-      // silent
-    }
+    // Ticker logic is managed by lib/ticker.ts
   }
 
   pollWhileVisible(() => void pollTicker(), 5000);

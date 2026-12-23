@@ -5,12 +5,19 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/Depo-dev/trident/services/api/internal/httputil"
 )
 
 const (
 	corsAllowMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 	corsAllowHeaders = "Authorization, Content-Type, X-Request-ID"
 	corsMaxAge       = "86400"
+	// corsExposeHeaders lists the non-safelisted response headers browser
+	// clients must be able to read: the rate-limit headers and Retry-After
+	// documented in api/openapi.yaml for backing off on 429/503, and the
+	// request id for correlating a failure with server logs (issue #951).
+	corsExposeHeaders = "Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID"
 )
 
 func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
@@ -35,6 +42,9 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Methods", corsAllowMethods)
 		w.Header().Set("Access-Control-Allow-Headers", corsAllowHeaders)
 		w.Header().Set("Access-Control-Max-Age", corsMaxAge)
+		// Set before calling next so it is also present on error responses
+		// written by inner middleware (rate limit, auth, timeout).
+		w.Header().Set("Access-Control-Expose-Headers", corsExposeHeaders)
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -46,12 +56,9 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			}
 
 			if !isAllowed(origin) {
-				writeJSON(w, http.StatusForbidden, map[string]any{
-					"error": map[string]any{
-						"code":    "CORS_FORBIDDEN",
-						"message": "origin not allowed",
-					},
-				})
+				// Shared error envelope with a documented code and the
+				// request id set by the outer RequestID middleware (#952).
+				httputil.WriteErrorCtx(r.Context(), w, http.StatusForbidden, httputil.FORBIDDEN, "origin not allowed")
 				return
 			}
 

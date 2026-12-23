@@ -1,5 +1,7 @@
 import type { Network, StreamedEvent } from './types';
+import { INLINE_COPY } from './errors';
 import { truncate } from './format';
+import { LiveBuffer } from './live-buffer';
 
 /* ------------------------------------------------------------------ *
  * Contract page live feed (SSE).
@@ -7,7 +9,8 @@ import { truncate } from './format';
  * Works on top of the server-rendered page. Manages the stream status
  * pill ("connecting / live / reconnecting / off"), auto-reconnects with
  * Last-Event-ID so nothing is skipped, and prepends new events to the
- * rendered table.
+ * rendered table, or holds them behind a "new events" pill while the user
+ * is reading or about to click.
  * ------------------------------------------------------------------ */
 
 const params = new URLSearchParams(window.location.search);
@@ -18,6 +21,7 @@ const topic0 = params.get('topic0') ?? '';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const BACKOFF_BASE_MS = 2000;
 const BACKOFF_MAX_MS = 60_000;
+const MAX_ROWS = 250;
 
 /**
  * Delay before the next automatic retry after the browser closed the stream
@@ -142,6 +146,42 @@ function liveRowHtml(e: StreamedEvent): string {
   </tr>`.trim();
 }
 
+/** True while inserting rows would move what the user is reading or aiming at. */
+function isReading(): boolean {
+  const tbody = document.getElementById('events-tbody');
+  if (!tbody) return false;
+  return (
+    window.scrollY > 0 ||
+    tbody.matches(':hover') ||
+    tbody.contains(document.activeElement) ||
+    Boolean(getSelection()?.toString())
+  );
+}
+
+function insertEvents(events: StreamedEvent[]): void {
+  const tbody = document.getElementById('events-tbody');
+  if (!tbody) return;
+  // Newest first, matching the server-rendered order.
+  tbody.insertAdjacentHTML('afterbegin', events.map(liveRowHtml).reverse().join(''));
+  for (const row of Array.from(tbody.querySelectorAll('tr[data-href]')).slice(MAX_ROWS)) {
+    row.remove();
+  }
+}
+
+function showPending(count: number): void {
+  const pill = document.getElementById('live-pending');
+  if (!pill) return;
+  pill.hidden = count === 0;
+  pill.textContent = count === 0 ? '' : `${count} new event${count === 1 ? '' : 's'} — show`;
+}
+
+const liveBuffer = new LiveBuffer<StreamedEvent>({
+  isBusy: isReading,
+  insert: insertEvents,
+  onPending: showPending,
+  maxItems: MAX_ROWS,
+});
+
 function startStream(): void {
   stopStream();
   source = new EventSource(streamUrl());
@@ -174,21 +214,15 @@ function startStream(): void {
     );
     if (seen) return;
 
-    tbody.insertAdjacentHTML('afterbegin', liveRowHtml(raw));
-    const rows = tbody.querySelectorAll('tr[data-href]');
-    while (rows.length > 250) rows[rows.length - 1].remove();
+    liveBuffer.push(raw.event_id, raw);
 
     if (Date.now() <= caughtUpUntil) {
-      showNotice(
-        'Live feed restored — showing the latest events, including anything that arrived while you were disconnected.',
-      );
+      showNotice(INLINE_COPY.streamRestored);
     }
   });
 
   source.addEventListener('gap', () => {
-    showNotice(
-      'The live feed could not resume from exactly where it stopped, so refresh to make sure nothing is missing.',
-    );
+    showNotice(INLINE_COPY.streamGap);
   });
 
   source.onerror = () => {
@@ -246,10 +280,21 @@ document.addEventListener('click', (e) => {
     startStream();
     return;
   }
+  if (target.closest('#live-pending')) {
+    liveBuffer.flush();
+    // The pill is gone now: keep keyboard focus here, and go to the new rows.
+    document.getElementById('events-table')?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+    return;
+  }
   const row = target.closest<HTMLTableRowElement>('tr[data-href]');
   if (row?.dataset.href && !target.closest('a')) {
     window.location.href = row.dataset.href;
   }
+});
+
+document.addEventListener('scroll', () => {
+  if (window.scrollY <= 0) liveBuffer.flush();
 });
 
 document.addEventListener('visibilitychange', () => {

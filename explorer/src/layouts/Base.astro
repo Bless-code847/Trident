@@ -1,5 +1,8 @@
 ---
 import '../styles/global.css';
+import ExternalLink from '../components/ExternalLink.astro';
+import NavLink from '../components/NavLink.astro';
+import SkipLink from '../components/SkipLink.astro';
 
 interface Props {
   title: string;
@@ -34,29 +37,24 @@ const fullTitle = title ? `${title} | Trident Explorer` : 'Trident Explorer';
     <meta property="og:site_name" content="Trident Explorer" />
   </head>
   <body class="min-h-full flex flex-col antialiased">
+    <SkipLink />
     <header class="sticky top-0 z-10 bg-gray-950 border-b border-gray-800 px-4 py-3 flex items-center justify-between">
       <a href="/" class="font-bold text-white tracking-tight text-lg">
         <span aria-hidden="true">&#x1F531;</span> Trident
       </a>
-      <nav class="flex gap-5 text-sm text-gray-400">
-        <a href="/explorer" class="hover:text-white transition-colors">Explorer</a>
-        <a href="/status" class="hover:text-white transition-colors">Status</a>
-        <a
+      <nav class="flex gap-5 text-sm text-gray-400" aria-label="Main">
+        <NavLink href="/explorer" section={['/contract']}>Explorer</NavLink>
+        <NavLink href="/status">Status</NavLink>
+        <ExternalLink
           href="https://docs.trident.dev"
-          class="hover:text-white transition-colors"
-          target="_blank"
-          rel="noopener noreferrer">Docs</a
-        >
-        <a
+          class="hover:text-white transition-colors">Docs</ExternalLink>
+        <ExternalLink
           href="https://app.trident.dev/signup"
-          class="hover:text-white transition-colors"
-          target="_blank"
-          rel="noopener noreferrer">Get API Key</a
-        >
+          class="hover:text-white transition-colors">Get API Key</ExternalLink>
       </nav>
     </header>
 
-    <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-8">
+    <main id="main" tabindex="-1" class="scroll-mt-20 focus:outline-none flex-1 w-full max-w-6xl mx-auto px-4 py-8">
       <slot />
     </main>
 

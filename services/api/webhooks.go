@@ -264,7 +264,7 @@ func startWebhookWorker(ctx context.Context, db *sql.DB, redisClient *redis.Clie
 				return
 			case <-ticker.C:
 				// Fetch a batch of pending events from the queue
-				if err := processWebhookQueueBatch(ctx, db); err != nil {
+				if err := processWebhookQueueBatch(ctx, db, redisClient); err != nil {
 					slog.Error("webhook queue batch processing failed", "err", err)
 					// Continue on error; we'll retry next tick
 				}
@@ -276,7 +276,7 @@ func startWebhookWorker(ctx context.Context, db *sql.DB, redisClient *redis.Clie
 // processWebhookQueueBatch fetches and processes a batch of events from the
 // webhook_deliveries_queue table. Each dequeued event triggers delivery to all
 // matching subscriptions, then the queue entry is deleted.
-func processWebhookQueueBatch(ctx context.Context, db *sql.DB) error {
+func processWebhookQueueBatch(ctx context.Context, db *sql.DB, redisClient *redis.Client) error {
 	const batchSize = 10
 	
 	// Fetch oldest unconsumed events
@@ -377,7 +377,7 @@ func processWebhookQueueBatch(ctx context.Context, db *sql.DB) error {
 			}
 
 			// Deliver to all matching subscriptions
-			deliverToSubscriptions(ctx, db, nil, subs, event)
+			deliverToSubscriptions(ctx, db, redisClient, subs, event)
 			
 			// Mark this queue entry as consumed
 			deleteMu.Lock()
@@ -478,80 +478,6 @@ func startWebhookCleanupJob(ctx context.Context, db *sql.DB) {
 	}()
 }
 
-func parseWebhookEvent(raw any) (webhookEvent, error) {
-	switch value := raw.(type) {
-	case string:
-		var event webhookEvent
-		if err := json.Unmarshal([]byte(value), &event); err != nil {
-			return webhookEvent{}, err
-		}
-		return event, nil
-	case []byte:
-		var event webhookEvent
-		if err := json.Unmarshal(value, &event); err != nil {
-			return webhookEvent{}, err
-		}
-		return event, nil
-	case map[string]any:
-		payload, err := json.Marshal(value)
-		if err != nil {
-			return webhookEvent{}, err
-		}
-		var event webhookEvent
-		if err := json.Unmarshal(payload, &event); err != nil {
-			return webhookEvent{}, err
-		}
-		return event, nil
-	default:
-		return webhookEvent{}, fmt.Errorf("unsupported event payload type %T", raw)
-	}
-}
-
-func processWebhookEvent(ctx context.Context, db *sql.DB, redisClient *redis.Client, event webhookEvent) error {
-	if db == nil {
-		return nil
-	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT id, api_key_id, contract_id, topic0, target_url, secret, secondary_secret, created_at, paused_at, network
-		FROM webhook_subscriptions
-		WHERE contract_id = $1
-		  AND paused_at IS NULL
-		  AND (topic0 IS NULL OR topic0 = $2)
-		  AND network = $3
-	`, event.ContractID, event.Topic0, event.Network)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var subs []webhookSubscription
-	for rows.Next() {
-		var sub webhookSubscription
-		var topic0 sql.NullString
-		var pausedAt sql.NullTime
-		var secondarySecret sql.NullString
-		if err := rows.Scan(&sub.ID, &sub.APIKeyID, &sub.ContractID, &topic0, &sub.TargetURL, &sub.Secret, &secondarySecret, &sub.CreatedAt, &pausedAt, &sub.Network); err != nil {
-			return err
-		}
-		if topic0.Valid {
-			sub.Topic0 = &topic0.String
-		}
-		if pausedAt.Valid {
-			sub.PausedAt = &pausedAt.Time
-		}
-		if secondarySecret.Valid {
-			sub.SecondarySecret = &secondarySecret.String
-		}
-		subs = append(subs, sub)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	deliverToSubscriptions(ctx, db, redisClient, subs, event)
-	return nil
-}
-
 // deliverToSubscriptions fans out deliveries for one event concurrently
 // (issue #454), bounded by globalDeliverySem, so a single slow endpoint no
 // longer delays every other subscriber matching the same event.
@@ -559,7 +485,7 @@ func processWebhookEvent(ctx context.Context, db *sql.DB, redisClient *redis.Cli
 // A subscription whose in-flight slot is held (another replica is still
 // delivering or retrying) is waited for, not skipped: skipping dropped the
 // event for that subscription for good (issue #746).
-func deliverToSubscriptions(ctx context.Context, db *sql.DB, _ *redis.Client, subs []webhookSubscription, event webhookEvent) {
+func deliverToSubscriptions(ctx context.Context, db *sql.DB, redisClient *redis.Client, subs []webhookSubscription, event webhookEvent) {
 	var wg sync.WaitGroup
 	for _, sub := range subs {
 		wg.Add(1)

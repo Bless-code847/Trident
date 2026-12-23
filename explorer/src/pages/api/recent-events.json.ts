@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { ApiError, listEvents } from "../../lib/api";
+import { ErrorType, classifyUpstream, getErrorState } from "../../lib/errors";
 import type { Network, UnreachableReason } from "../../lib/types";
 
 export interface RecentEventsResponse {
@@ -34,7 +35,7 @@ export const GET: APIRoute = async ({ url }) => {
         status: "api_unreachable",
         events: [],
         reason: "network",
-        message: "Could not reach the Trident indexer. Check your connection.",
+        message: getErrorState(ErrorType.UNREACHABLE).message,
       } satisfies RecentEventsResponse, 502);
     }
 
@@ -45,17 +46,6 @@ export const GET: APIRoute = async ({ url }) => {
       reason = "unauthorized";
     else if (status === 0 || code === "NETWORK") reason = "network";
 
-    const messages: Record<UnreachableReason, string> = {
-      rate_limited:
-        "You are browsing faster than the explorer is allowed to — rate limiting kicked in. It will recover on its own in a moment.",
-      unauthorized:
-        "The explorer's server key is not configured. This is on us, not you.",
-      network:
-        "Could not reach the Trident indexer. Please check your connection and retry.",
-      timeout: "The Trident indexer took too long to answer. Please retry.",
-      down: "The Trident indexer is temporarily unavailable. Please try again shortly.",
-    };
-
     const httpStatus =
       reason === "rate_limited" ? 429 : reason === "unauthorized" ? status : 502;
 
@@ -64,7 +54,7 @@ export const GET: APIRoute = async ({ url }) => {
         status: "api_unreachable",
         events: [],
         reason,
-        message: messages[reason],
+        message: getErrorState(classifyUpstream(status).type).message,
       } satisfies RecentEventsResponse,
       httpStatus,
     );

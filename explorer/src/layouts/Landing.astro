@@ -1,5 +1,8 @@
 ---
 import '../styles/landing.css';
+import ExternalLink from '../components/ExternalLink.astro';
+import NavLink from '../components/NavLink.astro';
+import SkipLink from '../components/SkipLink.astro';
 
 interface Props {
   title: string;
@@ -22,29 +25,24 @@ const { title, description } = Astro.props;
     <meta property="og:site_name" content="Trident" />
   </head>
   <body class="min-h-full flex flex-col bg-black antialiased">
+    <SkipLink />
     <header class="sticky top-0 z-20 border-b border-white/10 bg-black/80 backdrop-blur">
       <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
         <a href="/" class="text-lg font-semibold tracking-tight text-white">Trident</a>
         <nav class="flex items-center gap-5 text-sm text-white/70" aria-label="Main">
-          <a href="/explorer" class="transition-colors hover:text-white">Explorer</a>
-          <a href="/status" class="transition-colors hover:text-white">Status</a>
-          <a
+          <NavLink href="/explorer" section={['/contract']}>Explorer</NavLink>
+          <NavLink href="/status">Status</NavLink>
+          <ExternalLink
             href="https://docs.trident.dev"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="hidden transition-colors hover:text-white sm:block">Docs</a
-          >
-          <a
+            class="hidden transition-colors hover:text-white sm:block">Docs</ExternalLink>
+          <ExternalLink
             href="https://github.com/Telocel-Labs/Trident"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="hidden transition-colors hover:text-white sm:block">GitHub</a
-          >
+            class="hidden transition-colors hover:text-white sm:block">GitHub</ExternalLink>
         </nav>
       </div>
     </header>
 
-    <main class="flex-1">
+    <main id="main" tabindex="-1" class="scroll-mt-20 focus:outline-none flex-1">
       <slot />
     </main>
 
@@ -62,12 +60,9 @@ const { title, description } = Astro.props;
             <li><a href="/explorer" class="transition-colors hover:text-white">Explorer</a></li>
             <li><a href="/status" class="transition-colors hover:text-white">Status</a></li>
             <li>
-              <a
+              <ExternalLink
                 href="https://app.trident.dev/signup"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="transition-colors hover:text-white">Get an API key</a
-              >
+                class="transition-colors hover:text-white">Get an API key</ExternalLink>
             </li>
           </ul>
         </nav>
@@ -75,28 +70,19 @@ const { title, description } = Astro.props;
           <h2 class="text-sm font-medium text-white">Developers</h2>
           <ul class="mt-3 space-y-2 text-sm text-white/55">
             <li>
-              <a
+              <ExternalLink
                 href="https://docs.trident.dev"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="transition-colors hover:text-white">Documentation</a
-              >
+                class="transition-colors hover:text-white">Documentation</ExternalLink>
             </li>
             <li>
-              <a
+              <ExternalLink
                 href="https://github.com/Telocel-Labs/Trident"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="transition-colors hover:text-white">GitHub</a
-              >
+                class="transition-colors hover:text-white">GitHub</ExternalLink>
             </li>
             <li>
-              <a
+              <ExternalLink
                 href="https://www.npmjs.com/package/@trident-indexer/sdk"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="transition-colors hover:text-white">TypeScript SDK</a
-              >
+                class="transition-colors hover:text-white">TypeScript SDK</ExternalLink>
             </li>
           </ul>
         </nav>

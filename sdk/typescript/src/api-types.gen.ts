@@ -75,7 +75,7 @@ export interface paths {
         };
         /**
          * List Soroban contract events
-         * @description Query events with optional filtering by contract, topics, and ledger range
+         * @description Query events with optional filtering by contract, topics, event type, and ledger range
          */
         get: operations["listEvents"];
         put?: never;
@@ -454,7 +454,7 @@ export interface paths {
         };
         /**
          * List registered contracts
-         * @description Keyset-paginated list of contracts registered for indexing (admin only). `limit` outside 1..200 silently falls back to the default of 100; unknown query parameters are ignored.
+         * @description Keyset-paginated list of contracts registered for indexing (admin only). A `limit` outside 1..200 or an unknown query parameter is rejected with 400 INVALID_ARGUMENT, like GET /v1/events.
          */
         get: operations["listAdminContracts"];
         put?: never;
@@ -1236,6 +1236,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description The request carried an Origin header that is not in the server's CORS allowlist (error.code FORBIDDEN, error.message "origin not allowed"). Applies to every endpoint; requests without an Origin header are not affected. */
+        CORSForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description Missing or invalid API key */
         Unauthorized: {
             headers: {
@@ -1368,6 +1377,7 @@ export interface operations {
                     "application/json": components["schemas"]["LivenessResponse"];
                 };
             };
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1390,6 +1400,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadyResponse"];
                 };
             };
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             /** @description Either one or more dependencies is unreachable (ReadyResponse body, status "degraded", the failing entry in checks set to "error: ..."), or the server is shedding load under the global concurrency cap (ErrorResponse body, Retry-After header set) — the same outermost load-shedding behavior every endpoint shares. */
             503: {
@@ -1422,6 +1433,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
         };
     };
@@ -1441,6 +1453,8 @@ export interface operations {
                 ledgerFrom?: number;
                 /** @description Upper bound of ledger range (inclusive) */
                 ledgerTo?: number;
+                /** @description Filter by event type. Omit to return all types. */
+                event_type?: "contract" | "system" | "diagnostic";
                 /** @description Maximum number of events to return */
                 limit?: number;
                 /** @description Opaque pagination cursor from previous response's next_cursor (for next page) */
@@ -1466,6 +1480,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1501,6 +1516,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description Event not found */
             404: {
                 headers: {
@@ -1542,6 +1558,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1584,6 +1601,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1615,6 +1633,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1646,6 +1665,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
@@ -1674,6 +1694,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1704,6 +1725,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1741,6 +1763,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1763,6 +1786,7 @@ export interface operations {
                     "application/json": components["schemas"]["IndexerStatsResponse"];
                 };
             };
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1802,6 +1826,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1830,6 +1855,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
         };
     };
@@ -1884,6 +1910,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequestsIPOnly"];
         };
@@ -1921,6 +1948,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description No active API key with that id */
             404: {
                 headers: {
@@ -1958,6 +1986,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description API key not found */
             404: {
                 headers: {
@@ -2064,6 +2093,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             /** @description The PgBouncer admin console could not be read. It is the upstream here, so a failure to reach it is a bad-gateway condition rather than an error in this service (see handlers/admin.go). */
             502: {
@@ -2113,6 +2143,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             /** @description Usage query failed */
             500: {
@@ -2154,6 +2185,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2184,6 +2216,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
             /** @description The authenticated key is not DB-backed (legacy env-hash auth carries no key id to key the rollup on) */
@@ -2221,7 +2254,9 @@ export interface operations {
                     "application/json": components["schemas"]["ListContractsResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             /** @description Listing failed (including a malformed cursor) */
             500: {
@@ -2259,6 +2294,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description Request body exceeds the 1 MiB limit */
             413: {
                 headers: {
@@ -2302,6 +2338,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["TooManyRequestsIPOnly"];
             /** @description Delete failed (including a malformed registration ID) */
             500: {
@@ -2342,6 +2379,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description Request body exceeds the 1 MiB limit */
             413: {
                 headers: {
@@ -2396,6 +2434,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2425,6 +2464,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description Request body exceeds the 1 MiB limit */
             413: {
                 headers: {
@@ -2460,6 +2500,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
@@ -2489,6 +2530,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             /** @description No subscription with this ID belongs to the caller's API key */
             404: {
                 headers: {
@@ -2526,6 +2568,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2554,6 +2597,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2582,6 +2626,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2610,6 +2655,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -2640,6 +2686,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CORSForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimitExceeded"];
             500: components["responses"]["InternalError"];

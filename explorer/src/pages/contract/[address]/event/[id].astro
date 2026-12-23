@@ -1,10 +1,16 @@
 ---
 import Base from '../../../../layouts/Base.astro';
+import ExternalLink from '../../../../components/ExternalLink.astro';
 import StatePanel from '../../../../components/StatePanel.astro';
-import type { PanelAction, PanelState } from '../../../../lib/state-panel';
 import { ApiError, getEvent } from '../../../../lib/api';
 import { isValidContractId } from '../../../../lib/contracts';
-import { pageStatusForUpstream, setErrorResponse } from '../../../../lib/errors';
+import {
+  ErrorType,
+  classifyUpstream,
+  getErrorState,
+  setErrorResponse,
+  type ErrorState,
+} from '../../../../lib/errors';
 import { eventPath, eventRedirectTarget } from '../../../../lib/event-url';
 import { truncate, stellarExpertBase, tryFormatJson } from '../../../../lib/format';
 import type { Network } from '../../../../lib/types';
@@ -17,75 +23,22 @@ const expertBase = stellarExpertBase(network);
 const shortAddr = truncate(address);
 const shortId = truncate(id, 8, 8);
 const backHref = `/contract/${encodeURIComponent(address)}?network=${network}`;
-const createActions = (primary: PanelAction): PanelAction[] => [
-  primary,
-  { label: 'Back to events', href: backHref, variant: 'ghost' },
-  { label: 'Home', href: `/?network=${network}`, variant: 'ghost' },
-];
+const panelContext = { eventsUrl: backHref, searchUrl: `/explorer?network=${network}` };
 
 let event: Awaited<ReturnType<typeof getEvent>> | null = null;
-let errorState: { state: PanelState; title: string; message: string } | null = null;
-let errorStatus = 404;
-let retryAfter: string | undefined;
+let errorState: ErrorState | null = null;
 
-try {
-  if (!isValidContractId(address)) {
-    errorState = {
-      state: 'invalid_contract',
-      title: "That doesn't look like a Stellar contract address",
-      message:
-        'The events page you are on uses an address that is not a valid Soroban contract. Copy the full address from Stellar Expert and search again.',
-    };
-  } else {
+if (!isValidContractId(address)) {
+  errorState = getErrorState(ErrorType.INVALID_CONTRACT, panelContext);
+  setErrorResponse(Astro.response, 404);
+} else {
+  try {
     event = await getEvent(id, network);
-  }
-} catch (err) {
-  errorStatus = pageStatusForUpstream(err instanceof ApiError ? err.status : undefined);
-  if (err instanceof ApiError) {
-    retryAfter = err.retryAfter;
-    if (err.status === 404) {
-      errorState = {
-        state: 'not_found',
-        title: 'This event is not in the index',
-        message:
-          "Trident could not find this event. It may have been indexed after this ID was collected, or it has rotated out of the index's retention window. Go back to the contract and check its recent events.",
-      };
-    } else if (err.status === 400) {
-      errorState = {
-        state: 'not_found',
-        title: 'That does not look like an event ID',
-        message:
-          'Event IDs look like 58d2bb36-… — a string of hex digits and dashes. The ID in this link does not match, so this event could not be loaded.',
-      };
-    } else if (err.status === 429) {
-      errorState = {
-        state: 'api_unreachable',
-        title: 'Slow down — rate limit reached',
-        message:
-          'You are browsing faster than the explorer allows. This resets on its own in a moment, no action needed.',
-      };
-    } else if (err.status === 401 || err.status === 403) {
-      errorState = {
-        state: 'api_unreachable',
-        title: 'Explorer is not configured',
-        message:
-          'The explorer data key is missing. This is a configuration problem on our side, not your connection.',
-      };
-    } else {
-      errorState = {
-        state: 'api_unreachable',
-        title: 'The indexer is unavailable right now',
-        message:
-          'We could not load this event from the Trident indexer. This is temporary — reload in a moment.',
-      };
-    }
-  } else {
-    errorState = {
-      state: 'api_unreachable',
-      title: 'Could not reach the indexer',
-      message:
-        'We could not reach the Trident indexer from the explorer. Check your connection, then reload.',
-    };
+  } catch (err) {
+    const apiError = err instanceof ApiError ? err : undefined;
+    const { type, pageStatus } = classifyUpstream(apiError?.status, 'event');
+    errorState = getErrorState(type, { ...panelContext, statusCode: apiError?.status });
+    setErrorResponse(Astro.response, pageStatus, apiError?.retryAfter);
   }
 }
 
@@ -93,8 +46,6 @@ if (event) {
   const target = eventRedirectTarget(address, event, id, network);
   if (target) return Astro.redirect(target, 302);
 }
-
-if (errorState) setErrorResponse(Astro.response, errorStatus, retryAfter);
 
 const canonicalUrl = event ? new URL(eventPath(event.contract_id, id, network), Astro.url).href : undefined;
 
@@ -125,16 +76,7 @@ const ogDescription = event
   </nav>
 
   {errorState ? (
-    <StatePanel
-      state={errorState.state}
-      title={errorState.title}
-      message={errorState.message}
-      actions={createActions(
-        errorState.state === 'not_found' || errorState.state === 'invalid_contract'
-          ? { label: 'Back to events', href: backHref, variant: 'primary' }
-          : { label: 'Reload', href: Astro.url.pathname + Astro.url.search, variant: 'primary' },
-      )}
-    />
+    <StatePanel {...errorState} headingLevel={1} />
   ) : event ? (
     <div class="space-y-6">
       <!-- Header -->
@@ -185,14 +127,10 @@ const ogDescription = event
           <div class="flex gap-4 px-4 py-3 text-sm">
             <span class="text-gray-400 w-28 shrink-0">{label}</span>
             {link ? (
-              <a
+              <ExternalLink
                 href={link}
-                target="_blank"
-                rel="noopener noreferrer"
                 class={`break-all hover:text-indigo-300 underline underline-offset-2 ${mono ? 'font-mono text-gray-200' : 'text-gray-200'}`}
-              >
-                {value}
-              </a>
+              >{value}</ExternalLink>
             ) : (
               <span class={`break-all ${mono ? 'font-mono text-gray-200' : 'text-gray-200'}`}>{value}</span>
             )}
