@@ -37,10 +37,10 @@ Trident decodes all `ScVal` types to their natural JSON equivalents:
 | `ScvString` | string |
 | `ScvBool` | boolean |
 | `ScvAddress` | string (StrKey: `G…` for accounts, `C…` for contracts) |
-| `ScvMap` | object (keys converted to strings) |
+| `ScvMap` | object, or array of `{"key", "value"}` pairs (see below) |
 | `ScvVec` | array |
 | `ScvI128` / `ScvU128` / `ScvI256` / `ScvU256` | **decimal string** (see below) |
-| `ScvI64` / `ScvU64` | number |
+| `ScvI64` / `ScvU64` | **decimal string** (see below) |
 | `ScvI32` / `ScvU32` | number |
 | `ScvBytes` | string (lowercase hex) |
 | `ScvTimepoint` / `ScvDuration` | **decimal string** (u64; see below) |
@@ -57,10 +57,13 @@ today, but the type's full range does not, and a value that silently loses
 precision at the top of its range is worse than one that is consistently a
 string.
 
-`ScvI64` / `ScvU64` remain JSON numbers for backwards compatibility with
-existing consumers. That is a known inconsistency with the rule above — they
-have the same 64-bit range problem — and changing it is a breaking change to
-the event body, so it is deliberately out of scope here.
+`ScvI64` / `ScvU64` are also serialised as decimal strings, for the same
+reason: a 64-bit value can exceed `Number.MAX_SAFE_INTEGER`, and the previous
+"number unless it overflows" behavior meant the same logical field could
+change JSON type (number vs. string) depending on the value it happened to
+carry, which is worse for a consumer than always being a string. This is a
+breaking change to the event `data`/`topics` shape; see
+[`docs/API_STABILITY.md`](./API_STABILITY.md) and the changelog.
 
 `ScvError` is rendered with Rust's debug formatting rather than projected to a
 structured object. The variant carries a contract-defined error code whose
@@ -70,6 +73,37 @@ promise; the debug form preserves the code without inventing one.
 ```json
 "amount": "1000000000000"
 ```
+
+### Map keys: plain object vs. lossless array form
+
+`ScvMap` is normally rendered as a plain JSON object, with each `Symbol` or
+`String` key decoded to its text and used as the object key. That collapses
+information whenever two entries would decode to the same JSON object key,
+and it cannot represent a key that isn't a `Symbol` or `String` at all (an
+object key must be text).
+
+To stay lossless, Trident falls back to an ordered array of
+`{"key": ..., "value": ...}` pairs, with the key itself decoded to its own
+JSON form rather than flattened to text, whenever:
+
+- any key is not a `Symbol` or `String`, or
+- two or more keys would decode to the same text (e.g. `Symbol("1")` and
+  `String("1")` both decode to `"1"`).
+
+```json
+// plain object: every key is a unique Symbol/String
+{ "from": "GABC...", "amount": "5000000" }
+```
+
+```json
+// lossless array: a non-Symbol/String key, or a text collision, is present
+[
+  { "key": "1", "value": "a" },
+  { "key": 1, "value": "b" }
+]
+```
+
+An empty map always renders as `{}` (vacuously "all keys unique").
 
 ### Spec-aware vs positional decoding
 
