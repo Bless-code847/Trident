@@ -35,6 +35,8 @@ description is accurate. Keep this file honest by hand.
 | `TESTNET_LEDGER_SPAN` | Optional (test-only) | `400` | Testnet correctness suite | Ledger span to verify. Public testnet retains only a rolling window (~120k ledgers), so a very large span fails as out-of-range. |
 | `REQUIRE_TESTNET_CORRECTNESS` | Optional (test-only) | unset | Testnet correctness suite | When set, a missing `TESTNET_RPC_URL` is a hard test failure instead of a silent skip, so the scheduled job cannot report green without testing. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional | empty (tracing disabled) | indexer, grpc-api, go-api | OTLP gRPC endpoint for distributed tracing (issue #81). |
+| `OTEL_EXPORTER_OTLP_INSECURE` | Optional | `false` | indexer, grpc-api | Skip TLS when connecting to the OTLP collector (e.g. a local/sidecar collector without a cert). Never set in production against a remote collector (issue #1026). |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Optional | empty | indexer, grpc-api | Read automatically by the OTLP exporter's own standard env var; comma-separated `key=value` pairs sent as gRPC metadata with every export, e.g. for collector auth (issue #1026). |
 | `OTEL_SAMPLING_RATIO` | Optional | `0.1` | indexer, grpc-api, go-api | Fraction of traces sampled. |
 | `TOKIO_CONSOLE_ENABLED` | Optional | `false` | indexer | Enables `tokio-console` diagnostics (only takes effect when built with the `tokio-console` cargo feature). |
 
@@ -140,6 +142,10 @@ guessing would silently derive wrong SAC contract ids.
 | `API_GRPC_ADDR` | Required | — | Address of the upstream Rust gRPC API, as validated by `services/api/config`. **Known inconsistency**: `services/api/main.go` currently dials the gRPC backend using a *different*, directly-read var, `GRPC_ADDR` (falling back to `localhost:5000`), not `config.APIGrpcAddr`. `helm/trident/values.yaml`'s `goApi.env` sets `GRPC_ADDR` (matching what `main.go` actually uses); `.env.example` documents `API_GRPC_ADDR` (matching `config.go`, which is validated at startup but whose value is otherwise unused by `main.go`). Until this is unified, set both to the same value locally and in any custom Helm overrides. |
 | `PORT` | Optional | `3000` | HTTP listen port. |
 | `GO_API_DB_POOL_SIZE` | Optional | `5` | Postgres pool size for this service (per replica). |
+| `GO_API_DB_POOL_MIN_CONNS` | Optional | `0` | Minimum idle Postgres connections `pgxpool` keeps open for this service (issue #1026). |
+| `GO_API_DB_POOL_MAX_CONN_LIFETIME_MS` | Optional | `1800000` (30 min) | Max lifetime of a pooled Postgres connection before it's recycled (issue #1026). |
+| `GO_API_DB_POOL_MAX_CONN_IDLE_TIME_MS` | Optional | `300000` (5 min) | Max idle time before a pooled Postgres connection is closed (issue #1026). |
+| `GO_API_DB_POOL_HEALTH_CHECK_PERIOD_MS` | Optional | `60000` (1 min) | How often `pgxpool` health-checks idle connections; matches `pgxpool`'s own default (issue #1026). |
 | `PGBOUNCER_ADMIN_URL` | Optional | — | PgBouncer admin console connection for `GET /v1/admin/db`. |
 | `ADMIN_API_KEY` | Optional | empty (admin endpoints disabled) | Shared secret for `X-Admin-Key`, gating `/v1/admin/*`. |
 | `INTERNAL_API_KEY` | Required to use `/internal/status` (fails closed) | empty | Shared secret for `X-Internal-Key`, gating `GET /internal/status` (issue #316). **Unset means the endpoint rejects every request** — never treat empty as "no auth needed". Compared with `crypto/subtle.ConstantTimeCompare`. |
@@ -148,11 +154,16 @@ guessing would silently derive wrong SAC contract ids.
 | `API_KEY_SALT` | Optional but should be changed | `change-this-to-a-random-string` | Salt for API key hashing. |
 | `ALLOWED_ORIGINS` | Required in production | — (dev mode allows any origin) | Comma-separated CORS allow-list (`https://` origins, or `http://localhost*`). |
 | `REQUEST_TIMEOUT_MS` | Optional | `30000` | Per-request timeout middleware; excludes `/ws` and `/v1/events/stream`. |
+| `MAX_REQUEST_BODY_BYTES` | Optional | `1048576` (1 MiB) | Request body size cap enforced by `middleware.bodysize` (issue #1026). |
+| `MAX_BATCH_BODY_BYTES` | Optional | `2097152` (2 MiB) | Larger body size cap applied to batch endpoints by `middleware.bodysize` (issue #1026). |
 | `MAX_WS_CONNECTIONS` | Optional | `1000` | Max concurrent WebSocket connections before new ones are rejected. |
 | `REDIS_STREAM_KEY` | Optional | `trident:events` | Redis stream key used for event pub/sub and webhook consumption; must match the indexer's stream. |
 | `WEBHOOK_CONSUMER_GROUP` | Optional | `trident-webhooks` | Redis Stream consumer-group name for the webhook delivery worker. |
 | `WEBHOOK_CONSUMER_NAME` | Optional | `webhook-worker` | Redis Stream consumer name for the webhook delivery worker. |
 | `WEBHOOK_SECRET_OVERLAP_HOURS` | Optional | `24` | Hours a rotated webhook secret stays valid after `POST /v1/webhooks/{id}/rotate-secret`. The hourly cleanup job clears `secondary_secret` once this window passes, so a rotated secret is actually revoked. Values that are non-positive or unparseable fall back to the default. |
+| `WEBHOOK_DB_POOL_MAX_OPEN_CONNS` | Optional | `3` | Postgres pool size for the webhook delivery worker's own connection (issue #1026). |
+| `WEBHOOK_DB_POOL_MAX_IDLE_CONNS` | Optional | `1` | Max idle connections in the webhook delivery worker's pool (issue #1026). |
+| `WEBHOOK_DB_POOL_MAX_CONN_LIFETIME_MS` | Optional | `1800000` (30 min, matches `GO_API_DB_POOL_MAX_CONN_LIFETIME_MS`'s default) | Max lifetime of a pooled connection in the webhook delivery worker's own pool (issue #1026). |
 | `RATE_LIMIT_FREE_RPS` | Optional | `10` | Requests/sec limit, free tier. |
 | `RATE_LIMIT_PRO_RPS` | Optional | `100` | Requests/sec limit, pro/standard tier. |
 | `RATE_LIMIT_INTERNAL_RPS` | Optional | `1000` | Requests/sec limit, internal tier. |
@@ -170,6 +181,14 @@ guessing would silently derive wrong SAC contract ids.
 | `GRPC_MTLS_ENABLED` / `GRPC_MTLS_CA_CERT` / `GRPC_MTLS_CLIENT_CERT` / `GRPC_MTLS_CLIENT_KEY` | Optional (see grpc-api section) | — | Client-side counterpart of the grpc-api mTLS flag (issue #320); `services/api/grpc/client.go`. |
 | `IDEMPOTENCY_ENCRYPTION_KEY` | Required when `APP_ENV=production` | random key generated at startup | 64 hex characters (32 bytes), AES-256 key used to encrypt idempotency records at rest in Redis (issue #572) — `POST /v1/api-keys` and `POST /v1/webhooks` return a live credential in their body, and `middleware.Idempotency` stores that body for `DefaultIdempotencyTTL` (24h). `middleware.ValidateIdempotencyEncryptionConfig` refuses to start the API when `APP_ENV=production` and this is unset or malformed: with more than one replica, each replica otherwise generates its own random key and can't decrypt another replica's record, which can double-create a resource on retry. Outside production, left unset, a random key is generated per process (records then don't survive a restart). |
 | `IDEMPOTENCY_ENCRYPTION_KEY_PREVIOUS` | Optional | unset | Set only while rotating `IDEMPOTENCY_ENCRYPTION_KEY` — decrypt falls back to this key for records written under it before the rotation, so they still decrypt during the overlap window. See docs/deployment.md#rotating-idempotency_encryption_key. |
+
+## Explorer (`explorer/`)
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `TRIDENT_MAINNET_SOROBAN_RPC_URL` | Optional | public mainnet RPC | Build-time (Vite `import.meta.env`) Soroban RPC URL the explorer UI uses when viewing mainnet (issue #1026). |
+| `TRIDENT_TESTNET_SOROBAN_RPC_URL` | Optional | public testnet RPC | Build-time (Vite `import.meta.env`) Soroban RPC URL the explorer UI uses when viewing testnet (issue #1026). |
+| `TRIDENT_API_KEY` | Optional | empty | Node-side (`process.env`) API key the explorer's server-rendered/build tooling uses to call the Trident API (issue #1026). |
 
 ## Docker Compose only
 
