@@ -128,6 +128,7 @@ Key implications:
 | 13 | Connection-string credentials leaking into logs on a DB/Redis error | DSN userinfo redaction applied to logged connection errors | `services/api/main.go` (`redactConnErr`, issue #305) |
 | 14 | Malicious or compromised Soroban RPC endpoint feeding fabricated event data | RPC failover across configured endpoints (`RPC_FAILOVER_THRESHOLD`), defensive parsing of RPC responses; cross-endpoint response validation is not yet implemented (see "Open gaps" below) | `crates/indexer` |
 | 15 | SSRF via a registered webhook target URL | Not yet enforced at the application layer — see "Open gaps" | `services/api/webhooks.go` |
+| 16 | A browser-shipped API key being copied and reused from an unrelated site or script | Optional per-key `allowed_origins` allowlist, checked against the request's `Origin` header on REST/WS/SSE (issue #1023) — see caveat below | `services/api/middleware/auth.go` (`originAllowed`), `services/api/handlers/apikeys.go` |
 
 ## Open Gaps (Known, Not Yet Mitigated)
 
@@ -147,6 +148,19 @@ forgotten:
   placement entirely. Fine for the reference single-host/compose deployment;
   worth revisiting before a multi-tenant or less-trusted internal-network
   deployment topology.
+- **Origin restriction is not authentication, and not enforced on
+  `/graphql`:** `allowed_origins` (issue #1023, threat #16) limits where a
+  *browser* can send a key from, because a browser is the one client that
+  can't lie about `Origin`. A non-browser client (curl, a server, a
+  modified extension) can set an arbitrary `Origin` header and bypass the
+  restriction entirely — it stops casual reuse of a copied browser key, not
+  a deliberate attacker who has the key. It is also not enforced on the
+  `/graphql` transport: that endpoint authenticates a key inside the
+  WebSocket `connection_init` message, after the HTTP upgrade has already
+  completed, with no browser `Origin` header available at that point in the
+  code. A key with `allowed_origins` set is still fully usable from
+  GraphQL. Treat this control as reuse-limiting, not as a substitute for
+  keeping the key itself secret.
 
 ## Review Cadence
 

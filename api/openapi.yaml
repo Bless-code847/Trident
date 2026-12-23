@@ -801,6 +801,17 @@ paths:
                   nullable: true
                   description: >-
                     When the key stops authenticating (RFC 3339, must be in the future). Omit for a key that never expires. Requests with an expired key are rejected with 401 API_KEY_EXPIRED.
+                allowed_origins:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 20
+                  description: >-
+                    Restrict this key to these browser Origin values, e.g.
+                    "https://app.example.com" or "https://*.example.com" for
+                    any subdomain (issue #1023). Omit or leave empty for no
+                    restriction. Requests on a restricted key with a missing
+                    or non-matching Origin are rejected with 403 FORBIDDEN.
       responses:
         "201":
           description: API key created
@@ -898,6 +909,9 @@ paths:
                   type: string
                   format: date-time
                   description: Expiry for the replacement key (RFC 3339, must be in the future). Omit for no expiry.
+      x-allowed-origins-note: >-
+        The replacement key inherits the original key's allowed_origins
+        unchanged; there is no way to vary it from this endpoint.
       responses:
         "201":
           description: Replacement key created
@@ -959,6 +973,16 @@ paths:
                   nullable: true
                   description: >-
                     New expiry (RFC 3339, must be in the future), or null to clear it. Omit to leave unchanged. Takes effect immediately - the key is evicted from the auth cache.
+                allowed_origins:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 20
+                  description: >-
+                    New allowed-origins list (issue #1023), or an empty array
+                    to clear the restriction entirely. Omit the field to
+                    leave it unchanged. Takes effect immediately - the key is
+                    evicted from the auth cache.
       responses:
         "200":
           description: The updated API key
@@ -2565,6 +2589,15 @@ components:
         created_at:
           type: string
           format: date-time
+        allowed_origins:
+          type: array
+          items:
+            type: string
+          description: >-
+            Browser Origin values this key may be used from (issue #1023).
+            Omitted or empty means unrestricted. An entry's host may start
+            with "*." to allow any direct subdomain. Restriction is enforced
+            on REST, SSE and the raw WebSocket upgrade, not on /graphql.
 
     ListAPIKeysResponse:
       type: object

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Depo-dev/trident/services/api/cursor"
@@ -67,6 +68,54 @@ type APIKeyResponse struct {
 	// for a key that never expires.
 	ExpiresAt *string `json:"expires_at,omitempty"`
 	CreatedAt string  `json:"created_at"`
+	// AllowedOrigins restricts the key to these browser Origin values (issue
+	// #1023); omitted (nil/empty) means unrestricted.
+	AllowedOrigins []string `json:"allowed_origins,omitempty"`
+}
+
+// apiKeyAllowedOriginsMaxEntries bounds how many origins a single key can
+// list, so a malformed or abusive request can't bloat the api_keys row or
+// the Redis-cached auth value indefinitely.
+const apiKeyAllowedOriginsMaxEntries = 20
+
+// validateAllowedOrigins checks that every entry in origins is a plausible
+// "scheme://host[:port]" origin, optionally with a leading "*." wildcard on
+// the host for subdomains (matching middleware.originMatchesPattern's
+// expectations). It rejects a wildcard-only host ("*.") and a trailing
+// slash or path, which would never match a real Origin header.
+func validateAllowedOrigins(origins []string) *validation.ValidationError {
+	if len(origins) > apiKeyAllowedOriginsMaxEntries {
+		return &validation.ValidationError{
+			Field:   "allowed_origins",
+			Message: fmt.Sprintf("allowed_origins must have at most %d entries", apiKeyAllowedOriginsMaxEntries),
+		}
+	}
+	for _, o := range origins {
+		scheme, rest, ok := strings.Cut(o, "://")
+		if !ok || scheme == "" || rest == "" || strings.ContainsAny(rest, "/?#") {
+			return &validation.ValidationError{
+				Field:   "allowed_origins",
+				Message: fmt.Sprintf("allowed_origins entry %q must be a bare origin like \"https://app.example.com\" or \"https://*.example.com\"", o),
+			}
+		}
+		host := rest
+		if h, _, hasPort := strings.Cut(rest, ":"); hasPort {
+			host = h
+		}
+		if host == "" || host == "*." || strings.Count(host, "*") > 1 {
+			return &validation.ValidationError{
+				Field:   "allowed_origins",
+				Message: fmt.Sprintf("allowed_origins entry %q has an invalid host", o),
+			}
+		}
+		if strings.Contains(host, "*") && !strings.HasPrefix(host, "*.") {
+			return &validation.ValidationError{
+				Field:   "allowed_origins",
+				Message: fmt.Sprintf("allowed_origins entry %q: \"*\" is only allowed as a leading \"*.\" subdomain wildcard", o),
+			}
+		}
+	}
+	return nil
 }
 
 // ListAPIKeysResponse is the response envelope for GET /v1/api-keys (issue
@@ -79,17 +128,24 @@ type ListAPIKeysResponse struct {
 }
 
 type createKeyRequest struct {
-	Label         string         `json:"label"`
-	Network       string         `json:"network"`
-	RateLimitTier string         `json:"rate_limit_tier"`
-	CreatedBy     string         `json:"created_by"`
-	ExpiresAt     optionalExpiry `json:"expires_at"`
+	Label          string         `json:"label"`
+	Network        string         `json:"network"`
+	RateLimitTier  string         `json:"rate_limit_tier"`
+	CreatedBy      string         `json:"created_by"`
+	ExpiresAt      optionalExpiry `json:"expires_at"`
+	AllowedOrigins []string       `json:"allowed_origins"`
 }
 
 type updateKeyRequest struct {
 	Label         *string        `json:"label"`
 	RateLimitTier *string        `json:"rate_limit_tier"`
 	ExpiresAt     optionalExpiry `json:"expires_at"`
+	// AllowedOrigins is a pointer-to-slice so absent (nil, leave unchanged)
+	// is distinguishable from an explicit empty list (non-nil len-0, clear
+	// the restriction) — the same Set/unset problem optionalExpiry solves
+	// for expires_at, but here plain JSON unmarshaling already gives the
+	// right shape: *[]string.
+	AllowedOrigins *[]string `json:"allowed_origins"`
 }
 
 type rotateKeyRequest struct {
@@ -124,6 +180,15 @@ func (o *optionalExpiry) UnmarshalJSON(b []byte) error {
 	t = t.UTC()
 	o.Value = &t
 	return nil
+}
+
+// derefOrNil returns *p, or nil when p is nil — lets a *[]string request
+// field bind directly as a nullable Postgres array parameter.
+func derefOrNil(p *[]string) []string {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
 
 func formatExpiry(t *time.Time) *string {
@@ -190,6 +255,10 @@ func CreateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 		if req.RateLimitTier == "" {
 			req.RateLimitTier = "standard"
 		}
+		if verr := validateAllowedOrigins(req.AllowedOrigins); verr != nil {
+			httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
+			return
+		}
 
 		raw := make([]byte, 32)
 		if _, err := rand.Read(raw); err != nil {
@@ -211,10 +280,10 @@ func CreateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 		var id string
 		var createdAt time.Time
 		err := cfg.DB.QueryRow(ctx,
-			`INSERT INTO api_keys (key_hash, key_prefix, label, network, rate_limit_tier, created_by, expires_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7)
+			`INSERT INTO api_keys (key_hash, key_prefix, label, network, rate_limit_tier, created_by, expires_at, allowed_origins)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			 RETURNING id, created_at`,
-			hash, prefix, req.Label, req.Network, req.RateLimitTier, createdBy, req.ExpiresAt.Value,
+			hash, prefix, req.Label, req.Network, req.RateLimitTier, createdBy, req.ExpiresAt.Value, req.AllowedOrigins,
 		).Scan(&id, &createdAt)
 		if err != nil {
 			httputil.WriteErrorCtx(r.Context(), w, http.StatusInternalServerError, httputil.INTERNAL, "failed to create api key")
@@ -223,15 +292,16 @@ func CreateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 
 		ts := createdAt.UTC().Format(time.RFC3339)
 		writeJSON(w, http.StatusCreated, APIKeyResponse{
-			ID:            id,
-			KeyPrefix:     prefix,
-			Key:           &plaintext,
-			Label:         req.Label,
-			Network:       req.Network,
-			RateLimitTier: req.RateLimitTier,
-			CreatedBy:     createdBy,
-			CreatedAt:     ts,
-			ExpiresAt:     formatExpiry(req.ExpiresAt.Value),
+			ID:             id,
+			KeyPrefix:      prefix,
+			Key:            &plaintext,
+			Label:          req.Label,
+			Network:        req.Network,
+			RateLimitTier:  req.RateLimitTier,
+			CreatedBy:      createdBy,
+			CreatedAt:      ts,
+			ExpiresAt:      formatExpiry(req.ExpiresAt.Value),
+			AllowedOrigins: req.AllowedOrigins,
 		})
 	}
 }
@@ -288,7 +358,7 @@ func ListAPIKeys(cfg APIKeyConfig) http.HandlerFunc {
 		// has_more is known without a separate COUNT query.
 		rows, err := cfg.DB.Query(ctx,
 			`SELECT id, key_prefix, label, network, rate_limit_tier, created_by,
-			        last_used_at, request_count, revoked_at, created_at, expires_at
+			        last_used_at, request_count, revoked_at, created_at, expires_at, allowed_origins
 			 FROM api_keys
 			 WHERE ($1::timestamptz IS NULL OR (created_at, id) < ($1::timestamptz, $2::uuid))
 			 ORDER BY created_at DESC, id DESC
@@ -312,7 +382,7 @@ func ListAPIKeys(cfg APIKeyConfig) http.HandlerFunc {
 			var createdAt time.Time
 			if err := rows.Scan(&k.ID, &k.KeyPrefix, &k.Label, &k.Network,
 				&k.RateLimitTier, &k.CreatedBy, &lastUsedAt, &k.RequestCount,
-				&revokedAt, &createdAt, &expiresAt); err != nil {
+				&revokedAt, &createdAt, &expiresAt, &k.AllowedOrigins); err != nil {
 				httputil.WriteErrorCtx(r.Context(), w, http.StatusInternalServerError, httputil.INTERNAL, "scan error")
 				return
 			}
@@ -381,9 +451,15 @@ func UpdateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 			writeBodyDecodeError(w, r, err)
 			return
 		}
-		if req.Label == nil && req.RateLimitTier == nil && !req.ExpiresAt.Set {
-			httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, "at least one of label, rate_limit_tier or expires_at is required")
+		if req.Label == nil && req.RateLimitTier == nil && !req.ExpiresAt.Set && req.AllowedOrigins == nil {
+			httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, "at least one of label, rate_limit_tier, expires_at or allowed_origins is required")
 			return
+		}
+		if req.AllowedOrigins != nil {
+			if verr := validateAllowedOrigins(*req.AllowedOrigins); verr != nil {
+				httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
+				return
+			}
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), apiKeyQueryTimeout)
@@ -393,17 +469,25 @@ func UpdateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 		var lastUsedAt, expiresAt *time.Time
 		var createdAt time.Time
 		var keyHash string
+		// allowed_origins has no COALESCE: $6 is nil only when the field was
+		// absent from the request (req.AllowedOrigins == nil), and a nil
+		// []string binds as SQL NULL via pgx, so the CASE falls through to
+		// the existing column exactly when the request didn't send the
+		// field — same "absent vs explicit" distinction expires_at already
+		// needs its own boolean flag for, but a nil slice gives it for free.
 		err := cfg.DB.QueryRow(ctx,
 			`UPDATE api_keys
 			 SET label           = COALESCE($2, label),
 			     rate_limit_tier = COALESCE($3, rate_limit_tier),
-			     expires_at      = CASE WHEN $4::boolean THEN $5::timestamptz ELSE expires_at END
+			     expires_at      = CASE WHEN $4::boolean THEN $5::timestamptz ELSE expires_at END,
+			     allowed_origins = CASE WHEN $6::boolean THEN $7::text[] ELSE allowed_origins END
 			 WHERE id = $1 AND revoked_at IS NULL
 			 RETURNING id, key_prefix, label, network, rate_limit_tier,
-			           last_used_at, request_count, created_at, key_hash, expires_at`,
+			           last_used_at, request_count, created_at, key_hash, expires_at, allowed_origins`,
 			id, req.Label, req.RateLimitTier, req.ExpiresAt.Set, req.ExpiresAt.Value,
+			req.AllowedOrigins != nil, derefOrNil(req.AllowedOrigins),
 		).Scan(&k.ID, &k.KeyPrefix, &k.Label, &k.Network, &k.RateLimitTier,
-			&lastUsedAt, &k.RequestCount, &createdAt, &keyHash, &expiresAt)
+			&lastUsedAt, &k.RequestCount, &createdAt, &keyHash, &expiresAt, &k.AllowedOrigins)
 		if err == pgx.ErrNoRows {
 			httputil.WriteErrorCtx(r.Context(), w, http.StatusNotFound, httputil.NOT_FOUND, "api key not found")
 			return
@@ -419,9 +503,11 @@ func UpdateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 			cfg.InvalidateTier(keyHash)
 		}
 
-		// An expiry change must evict the cached auth entry: it was cached
-		// with a TTL derived from the old expires_at (issue #752).
-		if req.ExpiresAt.Set && cfg.Redis != nil {
+		// An expiry or allowed_origins change must evict the cached auth
+		// entry: both ride in the same cached value (issue #752, #1023), so
+		// a stale cache hit would keep enforcing the old expires_at or
+		// origin list until the 5-minute TTL expires on its own.
+		if (req.ExpiresAt.Set || req.AllowedOrigins != nil) && cfg.Redis != nil {
 			cfg.Redis.Del(r.Context(), fmt.Sprintf("apiauth:%s", keyHash))
 		}
 
@@ -464,12 +550,13 @@ func RotateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 
 		var oldLabel, oldNetwork, oldTier string
 		var oldCreatedBy *string
+		var oldAllowedOrigins []string
 		err := cfg.DB.QueryRow(ctx,
-			`SELECT label, network, rate_limit_tier, created_by
+			`SELECT label, network, rate_limit_tier, created_by, allowed_origins
 			 FROM api_keys
 			 WHERE id = $1 AND revoked_at IS NULL`,
 			id,
-		).Scan(&oldLabel, &oldNetwork, &oldTier, &oldCreatedBy)
+		).Scan(&oldLabel, &oldNetwork, &oldTier, &oldCreatedBy, &oldAllowedOrigins)
 		if err == pgx.ErrNoRows {
 			httputil.WriteErrorCtx(r.Context(), w, http.StatusNotFound, httputil.NOT_FOUND, "active api key not found for rotation")
 			return
@@ -494,11 +581,11 @@ func RotateAPIKey(cfg APIKeyConfig) http.HandlerFunc {
 		var resp APIKeyResponse
 		var createdAt time.Time
 		err = cfg.DB.QueryRow(ctx,
-			`INSERT INTO api_keys (key_hash, key_prefix, label, network, rate_limit_tier, created_by, expires_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7)
-			 RETURNING id, key_prefix, label, network, rate_limit_tier, created_by, request_count, created_at`,
-			keyHash, keyPrefix, newLabel, oldNetwork, oldTier, oldCreatedBy, req.ExpiresAt.Value,
-		).Scan(&resp.ID, &resp.KeyPrefix, &resp.Label, &resp.Network, &resp.RateLimitTier, &resp.CreatedBy, &resp.RequestCount, &createdAt)
+			`INSERT INTO api_keys (key_hash, key_prefix, label, network, rate_limit_tier, created_by, expires_at, allowed_origins)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			 RETURNING id, key_prefix, label, network, rate_limit_tier, created_by, request_count, created_at, allowed_origins`,
+			keyHash, keyPrefix, newLabel, oldNetwork, oldTier, oldCreatedBy, req.ExpiresAt.Value, oldAllowedOrigins,
+		).Scan(&resp.ID, &resp.KeyPrefix, &resp.Label, &resp.Network, &resp.RateLimitTier, &resp.CreatedBy, &resp.RequestCount, &createdAt, &resp.AllowedOrigins)
 		if err != nil {
 			httputil.WriteErrorCtx(r.Context(), w, http.StatusInternalServerError, httputil.INTERNAL, "failed to store rotated api key")
 			return
