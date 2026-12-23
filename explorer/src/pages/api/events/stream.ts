@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { streamHeaders, streamUrl } from '../../../lib/api';
 import { isValidContractId } from '../../../lib/contracts';
 import type { Network } from '../../../lib/types';
+import { ErrorType, getErrorState } from '../../../lib/errors';
 
 /**
  * Server-Sent Events proxy.
@@ -34,7 +35,7 @@ export const GET: APIRoute = async ({ url, request }) => {
       JSON.stringify({
         status: 'api_unreachable',
         reason: 'network',
-        message: 'Could not reach the event stream. Retrying automatically.',
+        message: getErrorState(ErrorType.UNREACHABLE).message,
       }),
       { status: 502, headers: { 'Content-Type': 'application/json' } },
     );

@@ -95,6 +95,7 @@ func TestGraphQLBackend_ListEvents_PassesFiltersToGRPC(t *testing.T) {
 		LedgerTo:   &to,
 		Limit:      25,
 		Network:    "mainnet",
+		EventType:  "diagnostic",
 	})
 	if err != nil {
 		t.Fatalf("ListEvents: %v", err)
@@ -115,6 +116,18 @@ func TestGraphQLBackend_ListEvents_PassesFiltersToGRPC(t *testing.T) {
 	}
 	if got.LedgerFrom != 100 || got.LedgerTo != 200 {
 		t.Errorf("ledger range lost: from=%d to=%d", got.LedgerFrom, got.LedgerTo)
+	}
+	if got.EventType != "diagnostic" {
+		t.Errorf("eventType lost: %q", got.EventType)
+	}
+}
+
+func TestGraphQLBackend_ListEvents_RejectsUnknownEventType(t *testing.T) {
+	setEventsClientForTest(t, &gqlFakeEventsClient{})
+
+	_, err := NewGraphQLBackend(nil).ListEvents(context.Background(), ws.EventsQuery{EventType: "transfer"})
+	if code := backendCode(t, err); code != httputil.INVALID_ARGUMENT {
+		t.Errorf("code = %s, want INVALID_ARGUMENT", code)
 	}
 }
 

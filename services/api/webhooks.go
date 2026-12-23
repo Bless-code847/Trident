@@ -241,85 +241,183 @@ func newDB() (*sql.DB, error) {
 }
 
 func startWebhookWorker(ctx context.Context, db *sql.DB, redisClient *redis.Client) {
-	if db == nil || redisClient == nil {
+	if db == nil {
 		return
 	}
-	streamKey := os.Getenv("REDIS_STREAM_KEY")
-	if streamKey == "" {
-		streamKey = "trident:events"
-	}
-	groupName := os.Getenv("WEBHOOK_CONSUMER_GROUP")
-	if groupName == "" {
-		groupName = "trident-webhooks"
-	}
-	consumerName := os.Getenv("WEBHOOK_CONSUMER_NAME")
-	if consumerName == "" {
-		consumerName = "webhook-worker"
-	}
-
+	
 	// A routine restart mid-backoff must not silently drop a pending retry
 	// (issue #651) — resume anything left mid-backoff before picking up new
-	// stream entries.
+	// queue entries.
 	resumePendingWebhookRetries(ctx, db)
 
+	// Webhook worker now pulls from the database queue instead of Redis stream.
+	// Redis is used only as a wake-up signal. This ensures events are never
+	// lost due to stream trimming (issue: webhook delivery depends on Redis
+	// stream retention).
 	go func() {
+		ticker := time.NewTicker(500 * time.Millisecond) // Poll every 500ms
+		defer ticker.Stop()
+		
 		for {
-			entries, err := redisClient.XReadGroup(ctx, &redis.XReadGroupArgs{
-				Group:    groupName,
-				Consumer: consumerName,
-				Streams:  []string{streamKey, ">"},
-				Count:    10,
-				Block:    2 * time.Second,
-				NoAck:    false,
-			}).Result()
-			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, redis.Nil) {
-					return
-				}
-				slog.Error("webhook worker read failed", "err", err)
-				time.Sleep(time.Second)
-				continue
-			}
-			for _, stream := range entries {
-				for _, message := range stream.Messages {
-					var event webhookEvent
-					if raw, ok := message.Values["event"]; ok {
-						if parsed, err := parseWebhookEvent(raw); err == nil {
-							event = parsed
-						} else {
-							slog.Error("failed to parse webhook event", "err", err)
-							if _, ackErr := redisClient.XAck(ctx, streamKey, groupName, message.ID).Result(); ackErr != nil {
-								slog.Warn("failed to ack message", "err", ackErr)
-							}
-							continue
-						}
-					} else if raw, ok := message.Values["payload"]; ok {
-						if parsed, err := parseWebhookEvent(raw); err == nil {
-							event = parsed
-						} else {
-							slog.Error("failed to parse webhook payload", "err", err)
-							if _, ackErr := redisClient.XAck(ctx, streamKey, groupName, message.ID).Result(); ackErr != nil {
-								slog.Warn("failed to ack message", "err", ackErr)
-							}
-							continue
-						}
-					} else {
-						slog.Warn("webhook worker received empty payload", "id", message.ID)
-						if _, ackErr := redisClient.XAck(ctx, streamKey, groupName, message.ID).Result(); ackErr != nil {
-							slog.Warn("failed to ack message", "err", ackErr)
-						}
-						continue
-					}
-					if err := processWebhookEvent(ctx, db, redisClient, event); err != nil {
-						slog.Error("webhook delivery failed", "err", err)
-					}
-					if _, err := redisClient.XAck(ctx, streamKey, groupName, message.ID).Result(); err != nil {
-						slog.Warn("failed to ack message", "err", err)
-					}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				// Fetch a batch of pending events from the queue
+				if err := processWebhookQueueBatch(ctx, db, redisClient); err != nil {
+					slog.Error("webhook queue batch processing failed", "err", err)
+					// Continue on error; we'll retry next tick
 				}
 			}
 		}
 	}()
+}
+
+// processWebhookQueueBatch fetches and processes a batch of events from the
+// webhook_deliveries_queue table. Each dequeued event triggers delivery to all
+// matching subscriptions, then the queue entry is deleted.
+func processWebhookQueueBatch(ctx context.Context, db *sql.DB, redisClient *redis.Client) error {
+	const batchSize = 10
+	
+	// Fetch oldest unconsumed events
+	rows, err := db.QueryContext(ctx, `
+		SELECT qdq.id, qdq.event_id, qdq.network
+		FROM webhook_deliveries_queue qdq
+		ORDER BY qdq.created_at ASC
+		LIMIT $1
+	`, batchSize)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+
+	type queueEntry struct {
+		id      int64
+		eventID string
+		network string
+	}
+	var entries []queueEntry
+	for rows.Next() {
+		var entry queueEntry
+		if err := rows.Scan(&entry.id, &entry.eventID, &entry.network); err != nil {
+			return err
+		}
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	if len(entries) == 0 {
+		return nil
+	}
+
+	// Process each event concurrently, then delete from queue
+	var wg sync.WaitGroup
+	queueIDsToDelete := make([]int64, 0, len(entries))
+	var deleteMu sync.Mutex
+
+	for _, entry := range entries {
+		wg.Add(1)
+		go func(entry queueEntry) {
+			defer wg.Done()
+			
+			// Load the event and all matching subscriptions
+			event, err := loadSorobanEventByID(ctx, db, entry.eventID)
+			if err != nil {
+				slog.Warn("failed to load event for webhook delivery",
+					"event_id", entry.eventID, "err", err)
+				// Mark as consumed anyway to avoid blocking on missing events
+				deleteMu.Lock()
+				queueIDsToDelete = append(queueIDsToDelete, entry.id)
+				deleteMu.Unlock()
+				return
+			}
+
+			// Fetch matching subscriptions
+			rows, err := db.QueryContext(ctx, `
+				SELECT id, api_key_id, contract_id, topic0, target_url, secret, secondary_secret, created_at, paused_at, network
+				FROM webhook_subscriptions
+				WHERE contract_id = $1
+				  AND paused_at IS NULL
+				  AND (topic0 IS NULL OR topic0 = $2)
+				  AND network = $3
+			`, event.ContractID, event.Topic0, event.Network)
+			if err != nil {
+				slog.Warn("failed to load subscriptions for webhook delivery",
+					"event_id", entry.eventID, "err", err)
+				return
+			}
+			defer func() { _ = rows.Close() }()
+
+			var subs []webhookSubscription
+			for rows.Next() {
+				var sub webhookSubscription
+				var topic0 sql.NullString
+				var pausedAt sql.NullTime
+				var secondarySecret sql.NullString
+				if err := rows.Scan(&sub.ID, &sub.APIKeyID, &sub.ContractID, &topic0, &sub.TargetURL, &sub.Secret, &secondarySecret, &sub.CreatedAt, &pausedAt, &sub.Network); err != nil {
+					slog.Warn("failed to scan subscription", "err", err)
+					continue
+				}
+				if topic0.Valid {
+					sub.Topic0 = &topic0.String
+				}
+				if pausedAt.Valid {
+					sub.PausedAt = &pausedAt.Time
+				}
+				if secondarySecret.Valid {
+					sub.SecondarySecret = &secondarySecret.String
+				}
+				subs = append(subs, sub)
+			}
+			if err := rows.Err(); err != nil {
+				slog.Warn("failed to iterate subscriptions", "err", err)
+				return
+			}
+
+			// Deliver to all matching subscriptions
+			deliverToSubscriptions(ctx, db, redisClient, subs, event)
+			
+			// Mark this queue entry as consumed
+			deleteMu.Lock()
+			queueIDsToDelete = append(queueIDsToDelete, entry.id)
+			deleteMu.Unlock()
+		}(entry)
+	}
+	wg.Wait()
+
+	// Delete consumed queue entries
+	if len(queueIDsToDelete) > 0 {
+		if err := deleteWebhookQueueEntries(ctx, db, queueIDsToDelete); err != nil {
+			slog.Warn("failed to delete webhook queue entries", "err", err)
+			// Don't return error; keep processing
+		}
+	}
+
+	return nil
+}
+
+// deleteWebhookQueueEntries removes processed entries from the webhook queue.
+func deleteWebhookQueueEntries(ctx context.Context, db *sql.DB, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	
+	// Build a VALUES clause dynamically
+	valueStr := "($1)"
+	for i := 2; i <= len(ids); i++ {
+		valueStr += fmt.Sprintf(",($%d)", i)
+	}
+	
+	query := fmt.Sprintf(`DELETE FROM webhook_deliveries_queue WHERE id IN %s`, "(" + valueStr + ")")
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	
+	_, err := db.ExecContext(ctx, query, args...)
+	return err
 }
 
 // webhookSecretOverlapHours returns how long a rotated (secondary) webhook
@@ -378,80 +476,6 @@ func startWebhookCleanupJob(ctx context.Context, db *sql.DB) {
 			}
 		}
 	}()
-}
-
-func parseWebhookEvent(raw any) (webhookEvent, error) {
-	switch value := raw.(type) {
-	case string:
-		var event webhookEvent
-		if err := json.Unmarshal([]byte(value), &event); err != nil {
-			return webhookEvent{}, err
-		}
-		return event, nil
-	case []byte:
-		var event webhookEvent
-		if err := json.Unmarshal(value, &event); err != nil {
-			return webhookEvent{}, err
-		}
-		return event, nil
-	case map[string]any:
-		payload, err := json.Marshal(value)
-		if err != nil {
-			return webhookEvent{}, err
-		}
-		var event webhookEvent
-		if err := json.Unmarshal(payload, &event); err != nil {
-			return webhookEvent{}, err
-		}
-		return event, nil
-	default:
-		return webhookEvent{}, fmt.Errorf("unsupported event payload type %T", raw)
-	}
-}
-
-func processWebhookEvent(ctx context.Context, db *sql.DB, redisClient *redis.Client, event webhookEvent) error {
-	if db == nil {
-		return nil
-	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT id, api_key_id, contract_id, topic0, target_url, secret, secondary_secret, created_at, paused_at, network
-		FROM webhook_subscriptions
-		WHERE contract_id = $1
-		  AND paused_at IS NULL
-		  AND (topic0 IS NULL OR topic0 = $2)
-		  AND network = $3
-	`, event.ContractID, event.Topic0, event.Network)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var subs []webhookSubscription
-	for rows.Next() {
-		var sub webhookSubscription
-		var topic0 sql.NullString
-		var pausedAt sql.NullTime
-		var secondarySecret sql.NullString
-		if err := rows.Scan(&sub.ID, &sub.APIKeyID, &sub.ContractID, &topic0, &sub.TargetURL, &sub.Secret, &secondarySecret, &sub.CreatedAt, &pausedAt, &sub.Network); err != nil {
-			return err
-		}
-		if topic0.Valid {
-			sub.Topic0 = &topic0.String
-		}
-		if pausedAt.Valid {
-			sub.PausedAt = &pausedAt.Time
-		}
-		if secondarySecret.Valid {
-			sub.SecondarySecret = &secondarySecret.String
-		}
-		subs = append(subs, sub)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	deliverToSubscriptions(ctx, db, redisClient, subs, event)
-	return nil
 }
 
 // deliverToSubscriptions fans out deliveries for one event concurrently

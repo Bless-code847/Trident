@@ -99,7 +99,8 @@ func TestWebhookClientRefusesLoopbackAndMetadataTargets(t *testing.T) {
 }
 
 func TestNewWebhookDeliveryHTTPClientIsShared(t *testing.T) {
-	if newWebhookDeliveryHTTPClient() != newWebhookDeliveryHTTPClient() {
+	first, second := newWebhookDeliveryHTTPClient(), newWebhookDeliveryHTTPClient()
+	if first != second {
 		t.Fatal("delivery client must be reused, not rebuilt per delivery")
 	}
 }

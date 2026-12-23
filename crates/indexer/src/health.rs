@@ -63,13 +63,18 @@ async fn handle_conn(
         }
     }
 
-    let path = first_line
+    let uri = first_line
         .split_whitespace()
         .nth(1)
-        .unwrap_or("/")
-        .split('?')
-        .next()
         .unwrap_or("/");
+
+    let mut path_parts = uri.split('?');
+    let path = path_parts.next().unwrap_or("/");
+    let query_string = path_parts.next().unwrap_or("");
+
+    let params: std::collections::HashMap<String, String> = url::form_urlencoded::parse(query_string.as_bytes())
+        .into_owned()
+        .collect();
 
     let (code, phrase, content_type, body): (u16, &str, &str, String) = match path {
         "/healthz" => (200, "OK", "text/plain", "ok\n".into()),
@@ -80,7 +85,9 @@ async fn handle_conn(
         // Admin endpoint: return recent dead-lettered (parse error) events
         // for operational inspection (issue #414).
         "/admin/dead-letter" => {
-            let (code, phrase, body) = dead_letter_summary(&db, &network).await;
+            let limit = params.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(20);
+            let offset = params.get("offset").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+            let (code, phrase, body) = dead_letter_summary(&db, &network, limit, offset).await;
             (code, phrase, "application/json", body)
         }
         _ => (404, "Not Found", "text/plain", "not found\n".into()),
@@ -137,7 +144,7 @@ async fn check_redis(redis_url: &str) -> bool {
 /// Generic over the executor (rather than `&PgPool`) so tests can drive it
 /// against a transaction they always roll back, instead of mutating the
 /// shared test database directly.
-async fn dead_letter_summary<'e, E>(db: E, network: &str) -> (u16, &'static str, String)
+async fn dead_letter_summary<'e, E>(db: E, network: &str, limit: i64, offset: i64) -> (u16, &'static str, String)
 where
     E: sqlx::PgExecutor<'e>,
 {
@@ -146,9 +153,11 @@ where
            FROM parse_errors
            WHERE network = $1
            ORDER BY occurred_at DESC
-           LIMIT 20"#,
+           LIMIT $2 OFFSET $3"#,
     )
     .bind(network)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(db)
     .await
     {
@@ -221,7 +230,7 @@ mod tests {
         .await
         .expect("seed parse_errors row");
 
-        let (code, phrase, body) = dead_letter_summary(&pool, "testnet").await;
+        let (code, phrase, body) = dead_letter_summary(&pool, "testnet", 20, 0).await;
 
         assert_eq!(
             code, 200,
@@ -277,7 +286,7 @@ mod tests {
             .await
             .expect("cleanup failed");
 
-        let (code, _, body) = dead_letter_summary(&mut *tx, "testnet").await;
+        let (code, _, body) = dead_letter_summary(&mut *tx, "testnet", 20, 0).await;
 
         assert_eq!(code, 200);
         assert_eq!(body, "[]");

@@ -40,6 +40,9 @@ func TestQueryEvents(t *testing.T) {
 		if r.URL.Query().Get("limit") != "50" {
 			t.Errorf("expected limit query param 50, got %s", r.URL.Query().Get("limit"))
 		}
+		if r.URL.Query().Get("event_type") != "contract" {
+			t.Errorf("expected event_type query param, got %s", r.URL.Query().Get("event_type"))
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -56,6 +59,7 @@ func TestQueryEvents(t *testing.T) {
 	res, err := client.QueryEvents(context.Background(), QueryEventsParams{
 		ContractID: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
 		Limit:      limit,
+		EventType:  "contract",
 	})
 	if err != nil {
 		t.Fatalf("QueryEvents failed: %v", err)

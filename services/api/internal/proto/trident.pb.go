@@ -166,7 +166,10 @@ type ListEventsRequest struct {
 	Limit uint32 `protobuf:"varint,7,opt,name=limit,proto3" json:"limit,omitempty"`
 	// Network scope derived from the authenticated API key ("testnet" | "mainnet").
 	// Enforced server-side; cannot be overridden by the caller.
-	Network       string `protobuf:"bytes,8,opt,name=network,proto3" json:"network,omitempty"`
+	Network string `protobuf:"bytes,8,opt,name=network,proto3" json:"network,omitempty"`
+	// Filter by event type: "contract" | "system" | "diagnostic".
+	// Empty string means all types.
+	EventType     string `protobuf:"bytes,9,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -253,6 +256,13 @@ func (x *ListEventsRequest) GetLimit() uint32 {
 func (x *ListEventsRequest) GetNetwork() string {
 	if x != nil {
 		return x.Network
+	}
+	return ""
+}
+
+func (x *ListEventsRequest) GetEventType() string {
+	if x != nil {
+		return x.EventType
 	}
 	return ""
 }
@@ -460,7 +470,7 @@ const file_proto_trident_proto_rawDesc = "" +
 	"\x04data\x18\t \x01(\tR\x04data\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\n" +
-	" \x01(\tR\tcreatedAt\"\xec\x01\n" +
+	" \x01(\tR\tcreatedAt\"\x8b\x02\n" +
 	"\x11ListEventsRequest\x12\x1f\n" +
 	"\vcontract_id\x18\x01 \x01(\tR\n" +
 	"contractId\x12\x17\n" +
@@ -471,7 +481,9 @@ const file_proto_trident_proto_rawDesc = "" +
 	"\tledger_to\x18\x05 \x01(\x04R\bledgerTo\x12\x16\n" +
 	"\x06cursor\x18\x06 \x01(\tR\x06cursor\x12\x14\n" +
 	"\x05limit\x18\a \x01(\rR\x05limit\x12\x18\n" +
-	"\anetwork\x18\b \x01(\tR\anetwork\"x\n" +
+	"\anetwork\x18\b \x01(\tR\anetwork\x12\x1d\n" +
+	"\n" +
+	"event_type\x18\t \x01(\tR\teventType\"x\n" +
 	"\x12ListEventsResponse\x12&\n" +
 	"\x06events\x18\x01 \x03(\v2\x0e.trident.EventR\x06events\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +

@@ -67,6 +67,7 @@ pub const RPC_CONSECUTIVE_FAILURES: &str = "trident_indexer_rpc_consecutive_fail
 pub const UNEXPECTED_SCVAL_VARIANT_TOTAL: &str =
     trident_common::scval::UNEXPECTED_SCVAL_VARIANT_TOTAL;
 pub const OUTBOX_BACKLOG: &str = "trident_indexer_outbox_backlog";
+pub const WEBHOOK_QUEUE_LAG: &str = "trident_indexer_webhook_queue_lag";
 
 /// Reconciliation loop (issue #511): passes that completed a full compare of
 /// a settled ledger window against the RPC source.
@@ -278,6 +279,10 @@ pub fn install(port: u16) -> Result<(), TridentError> {
     describe_gauge!(
         OUTBOX_BACKLOG,
         "Committed events not yet published to the Redis stream (issue #200)"
+    );
+    describe_gauge!(
+        WEBHOOK_QUEUE_LAG,
+        "Events pending webhook delivery in the queue table; rising lag indicates worker falling behind"
     );
     describe_counter!(
         OUTBOX_PUBLISHED_TOTAL,
@@ -626,6 +631,12 @@ pub fn record_rpc_failover() {
 /// climbing means live subscribers are missing data (issue #200).
 pub fn set_outbox_backlog(backlog: i64) {
     gauge!(OUTBOX_BACKLOG).set(backlog as f64);
+}
+
+/// Publish the number of events pending webhook delivery in the queue table.
+/// A growing queue indicates the webhook worker cannot keep up with the publish rate.
+pub fn set_webhook_queue_lag(lag: i64) {
+    gauge!(WEBHOOK_QUEUE_LAG).set(lag as f64);
 }
 
 /// Count an event delivered to the Redis stream by the relay (issue #200).

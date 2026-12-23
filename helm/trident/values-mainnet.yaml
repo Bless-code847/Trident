@@ -1,0 +1,83 @@
+# Mainnet overlay for the Trident Helm chart.
+#
+# Applied on top of values.yaml and values-prod.yaml via:
+#   helm upgrade --install trident helm/trident \
+#     -f helm/trident/values.yaml \
+#     -f helm/trident/values-prod.yaml \
+#     -f helm/trident/values-mainnet.yaml \
+#     --namespace trident-mainnet --create-namespace
+#
+# Mainnet configuration mirrors production sizing (issue #622) but adds
+# mainnet-specific environment variables and RPC timeout tuning appropriate
+# to real mainnet provider latency. See docs/deployment.md#mainnet-rpc-timeout-tuning
+# and docs/LAUNCH_CHECKLIST.md#mainnet-configuration for the full checklist.
+
+indexer:
+  env:
+    # Set to mainnet. Must be verified during deployment (LAUNCH_CHECKLIST.md M1).
+    NETWORK: "mainnet"
+    # Mainnet defaults: RPC connect/request timeouts are higher than testnet
+    # to account for real provider latency. See docs/deployment.md#mainnet-rpc-timeout-tuning
+    # for how to measure and tune these for your specific provider.
+    RPC_CONNECT_TIMEOUT_MS: "10000"
+    RPC_REQUEST_TIMEOUT_MS: "45000"
+    # Mainnet event volume is high — cap diagnostic event indexing (see deployment.md).
+    # Diagnostic topics (e.g. HostFunction invocations) are high-volume on mainnet and
+    # should not be indexed. If you need them, measure the event rate first and ensure
+    # the indexer and RPC provider can sustain it.
+    INDEX_DIAGNOSTIC: "false"
+
+goApi:
+  env:
+    # APP_ENV=production enforces structured logging and requires
+    # IDEMPOTENCY_ENCRYPTION_KEY in global.existingSecret.
+    APP_ENV: "production"
+
+# Production-grade replica counts and resource limits are inherited from
+# values-prod.yaml and values.yaml, not overridden here. Mainnet uses
+# the production defaults for indexer (1 replica), grpcApi (1 replica),
+# and goApi (2 replicas + HPA up to 10).
+#
+# Production uses the existingSecret pattern (issue #305) — populate
+# trident-secrets in the mainnet namespace/cluster with real production
+# credentials (DATABASE_URL, REDIS_URL, ADMIN_API_KEY, API_KEY_SALT,
+# STELLAR_RPC_URL, IDEMPOTENCY_ENCRYPTION_KEY). See values.yaml's global
+# block and docs/kubernetes.md#secrets for the full list of keys required.
+#
+# To use an external-secrets operator instead (populate trident-secrets
+# automatically from a secrets backend like Vault or AWS Secrets Manager),
+# uncomment externalSecret below and configure secretStoreRef/data to point
+# at your backend.
+#
+# global:
+#   externalSecret:
+#     enabled: true
+#     secretStoreRef:
+#       name: trident-secret-store
+#       kind: ClusterSecretStore
+#     refreshInterval: 1h
+#     data:
+#       - secretKey: DATABASE_URL
+#         remoteRef:
+#           key: trident/mainnet
+#           property: DATABASE_URL
+#       - secretKey: REDIS_URL
+#         remoteRef:
+#           key: trident/mainnet
+#           property: REDIS_URL
+#       - secretKey: ADMIN_API_KEY
+#         remoteRef:
+#           key: trident/mainnet
+#           property: ADMIN_API_KEY
+#       - secretKey: API_KEY_SALT
+#         remoteRef:
+#           key: trident/mainnet
+#           property: API_KEY_SALT
+#       - secretKey: STELLAR_RPC_URL
+#         remoteRef:
+#           key: trident/mainnet
+#           property: STELLAR_RPC_URL
+#       - secretKey: IDEMPOTENCY_ENCRYPTION_KEY
+#         remoteRef:
+#           key: trident/mainnet
+#           property: IDEMPOTENCY_ENCRYPTION_KEY
