@@ -31,6 +31,20 @@ Given a version `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
+### Added
+
+- Webhook management, batch get, stats, and health methods (issue #1016), for
+  parity with the Go and Rust SDKs: `batchGetEvents`, `getIndexerStats`,
+  `getContractStats`, `getHealth`, `createWebhook`, `listWebhooks`,
+  `listAllWebhooks` (an async-iterator convenience not present in Go/Rust),
+  `deleteWebhook`, `pauseWebhook`, `resumeWebhook`, `rotateWebhookSecret`.
+  `createWebhook` and `rotateWebhookSecret` support an `idempotencyKey` on
+  `RequestOptions` (auto-generated per call when omitted) and are retried on
+  a network error as a result; the other new mutating methods are not
+  retried. This is a MINOR bump: new exports and new optional
+  `RequestOptions.idempotencyKey`, no changes to any existing method's
+  signature or behavior.
+
 ### Fixed
 
 - `queryEvents({ eventType })` now filters results. The API ignored the
