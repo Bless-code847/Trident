@@ -60,6 +60,9 @@ func (c *Client) QueryEvents(ctx context.Context, params QueryEventsParams, opts
 	if params.LedgerTo != nil {
 		q.Set("ledgerTo", strconv.FormatUint(*params.LedgerTo, 10))
 	}
+	if params.EventType != "" {
+		q.Set("event_type", params.EventType)
+	}
 	if params.Cursor != "" {
 		q.Set("cursor", params.Cursor)
 	}

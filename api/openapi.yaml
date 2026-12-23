@@ -90,6 +90,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LivenessResponse"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "503":
@@ -115,6 +117,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadyResponse"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "503":
@@ -162,13 +166,15 @@ paths:
                 $ref: "#/components/schemas/VersionResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
 
   /v1/events:
     get:
       summary: List Soroban contract events
-      description: Query events with optional filtering by contract, topics, and ledger range
+      description: Query events with optional filtering by contract, topics, event type, and ledger range
       operationId: listEvents
       tags:
         - Events
@@ -202,6 +208,12 @@ paths:
             type: integer
             minimum: 0
           description: Upper bound of ledger range (inclusive)
+        - name: event_type
+          in: query
+          schema:
+            type: string
+            enum: [contract, system, diagnostic]
+          description: Filter by event type. Omit to return all types.
         - name: limit
           in: query
           schema:
@@ -233,6 +245,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -278,6 +292,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           description: Event not found
           content:
@@ -327,6 +343,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -410,6 +428,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -452,6 +472,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -494,6 +516,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -538,6 +562,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -576,6 +602,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -633,6 +661,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -656,6 +686,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IndexerStatsResponse"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "503":
@@ -725,6 +757,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
@@ -781,6 +815,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "409":
           $ref: "#/components/responses/Conflict"
         "429":
@@ -824,6 +860,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
 
@@ -871,6 +909,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           description: No active API key with that id
         "429":
@@ -973,6 +1013,8 @@ paths:
           description: API key deleted
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           description: API key not found
           content:
@@ -1013,6 +1055,8 @@ paths:
                       additionalProperties: true
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "502":
@@ -1079,6 +1123,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "500":
@@ -1136,6 +1182,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "500":
@@ -1180,6 +1228,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "500":
@@ -1224,6 +1274,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "413":
           description: Request body exceeds the 1 MiB limit
           content:
@@ -1244,8 +1296,8 @@ paths:
       summary: List registered contracts
       description: >-
         Keyset-paginated list of contracts registered for indexing (admin
-        only). `limit` outside 1..200 silently falls back to the default of
-        100; unknown query parameters are ignored.
+        only). A `limit` outside 1..200 or an unknown query parameter is
+        rejected with 400 INVALID_ARGUMENT, like GET /v1/events.
       operationId: listAdminContracts
       tags:
         - Admin
@@ -1274,8 +1326,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ListContractsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "500":
@@ -1314,6 +1370,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/TooManyRequestsIPOnly"
         "500":
@@ -1364,6 +1422,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "413":
           description: Request body exceeds the 1 MiB limit
           content:
@@ -1422,6 +1482,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "500":
@@ -1457,6 +1519,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "413":
           description: Request body exceeds the 1 MiB limit
           content:
@@ -1493,6 +1557,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -1534,6 +1600,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           description: No subscription with this ID belongs to the caller's API key
           content:
@@ -1575,6 +1643,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "500":
@@ -1611,6 +1681,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "500":
@@ -1649,6 +1721,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "500":
@@ -1685,6 +1759,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
         "500":
@@ -1727,6 +1803,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CORSForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -2860,6 +2938,17 @@ components:
   responses:
     BadRequest:
       description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+    CORSForbidden:
+      description: >-
+        The request carried an Origin header that is not in the server's CORS
+        allowlist (error.code FORBIDDEN, error.message "origin not allowed").
+        Applies to every endpoint; requests without an Origin header are not
+        affected.
       content:
         application/json:
           schema:

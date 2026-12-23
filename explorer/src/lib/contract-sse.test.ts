@@ -148,40 +148,24 @@ describe('contract live feed', () => {
     expect(MockEventSource.instances).toHaveLength(2);
   });
 
-  it('renders live rows with transaction hash links and timestamp data-attributes', async () => {
-    vi.resetModules();
-    vi.stubGlobal('window', { location: { search: '?network=testnet', pathname: '/contract/CABC/', href: '' } });
-    vi.stubGlobal('document', { getElementById: () => null, addEventListener: () => {} });
-    vi.stubGlobal('EventSource', MockEventSource);
-    const { backoffDelay } = await import('./contract-sse');
-    // Test via code inspection or importing private helper if exported, or test via streaming message handling
-    const tbody = { innerHTML: '', querySelectorAll: () => [], insertAdjacentHTML: (_pos: string, html: string) => { tbody.innerHTML = html; } };
-    vi.stubGlobal('document', {
-      hidden: false,
-      getElementById: (id: string) => (id === 'events-tbody' ? tbody : null),
-      addEventListener: () => {},
+  it('renders live rows with a data-ts timestamp and a Stellar Expert transaction link', async () => {
+    const { liveRowHtml } = await import('./contract-sse');
+    const html = liveRowHtml({
+      contract_id: 'CABC',
+      event_id: '1-0',
+      ledger_sequence: '123',
+      ledger_timestamp: '2025-01-01T00:00:00Z',
+      transaction_hash: 'abcdef1234567890abcdef1234567890abcdef12',
+      event_index: '0',
+      event_type: 'contract',
+      topics: '["transfer"]',
+      data: '"x"',
     });
-    // Trigger stream message with transaction hash
-    const es = latest();
-    es.emitOpen();
-    const messageCb = (es as any).listeners?.get?.('message')?.[0];
-    if (messageCb) {
-      messageCb({
-        data: JSON.stringify({
-          contract_id: 'CABC',
-          event_id: '1-0',
-          ledger_sequence: '123',
-          ledger_timestamp: '2025-01-01T00:00:00Z',
-          transaction_hash: 'abcdef1234567890abcdef1234567890abcdef12',
-          event_type: 'transfer',
-          topics: '["transfer"]',
-          data: '"";',
-        }),
-      });
-    }
-    expect(tbody.innerHTML).toContain('stellar.expert/explorer/testnet/tx/');
-    expect(tbody.innerHTML).toContain('data-ts="2025-01-01T00:00:00Z"');
-    vi.unstubAllGlobals();
+    expect(html).toContain('data-ts="2025-01-01T00:00:00Z"');
+    expect(html).toContain('title="2025-01-01T00:00:00Z"');
+    expect(html).toContain(
+      'href="https://stellar.expert/explorer/testnet/tx/abcdef1234567890abcdef1234567890abcdef12"',
+    );
   });
 
   it('cancels the pending retry when the user clicks Reconnect', () => {

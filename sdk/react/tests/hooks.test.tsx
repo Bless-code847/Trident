@@ -141,6 +141,93 @@ describe("useContractEvents", () => {
       expect.not.objectContaining({ refreshInterval: expect.anything() }),
     );
   });
+
+  // Issue #954: changing params on a mounted hook must refetch and replace
+  // the previous query's state.
+  const pageB: PaginatedEvents = {
+    events: [{ ...sampleEvent, id: "evt-b", contractId: "CB" }],
+    cursor: "curB",
+    hasMore: true,
+  };
+
+  it("refetches and replaces events when contractId changes", async () => {
+    mockQueryEvents.mockImplementation(async (params?: { contractId?: string }) =>
+      params?.contractId === "CB" ? pageB : onePage,
+    );
+    const { result, rerender } = renderHook(
+      ({ contractId }: { contractId: string }) => useContractEvents({ contractId }),
+      { wrapper, initialProps: { contractId: "CTEST" } },
+    );
+    await waitFor(() => expect(result.current.events[0]?.id).toBe("evt-1"));
+
+    rerender({ contractId: "CB" });
+
+    // The old contract's events and cursor are cleared straight away.
+    expect(result.current.events).toEqual([]);
+    expect(result.current.cursor).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.events[0]?.id).toBe("evt-b"));
+    expect(result.current.cursor).toBe("curB");
+    expect(mockQueryEvents).toHaveBeenLastCalledWith(expect.objectContaining({ contractId: "CB" }));
+  });
+
+  it("does not refetch when rerendered with equal params", async () => {
+    mockQueryEvents.mockResolvedValue(onePage);
+    const { result, rerender } = renderHook(
+      () => useContractEvents({ contractId: "CTEST", limit: 5 }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    rerender();
+
+    expect(mockQueryEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let a slow response for old params overwrite the new results", async () => {
+    let resolveOld: (page: PaginatedEvents) => void = () => {};
+    mockQueryEvents.mockImplementation((params?: { contractId?: string }) =>
+      params?.contractId === "CB"
+        ? Promise.resolve(pageB)
+        : new Promise<PaginatedEvents>((resolve) => { resolveOld = resolve; }),
+    );
+    const { result, rerender } = renderHook(
+      ({ contractId }: { contractId: string }) => useContractEvents({ contractId }),
+      { wrapper, initialProps: { contractId: "CTEST" } },
+    );
+
+    rerender({ contractId: "CB" });
+    await waitFor(() => expect(result.current.events[0]?.id).toBe("evt-b"));
+
+    await act(async () => { resolveOld(onePage); });
+
+    expect(result.current.events[0]?.id).toBe("evt-b");
+    expect(result.current.cursor).toBe("curB");
+  });
+
+  it("restarts polling when refreshInterval changes", async () => {
+    vi.useFakeTimers();
+    try {
+      mockQueryEvents.mockResolvedValue(emptyPage);
+      const { rerender } = renderHook(
+        ({ refreshInterval }: { refreshInterval: number }) =>
+          useContractEvents({ contractId: "CTEST", refreshInterval }),
+        { wrapper, initialProps: { refreshInterval: 10_000 } },
+      );
+      await act(async () => {});
+      expect(mockQueryEvents).toHaveBeenCalledTimes(1);
+
+      // Switching to a 1s interval refetches now and then polls every second.
+      rerender({ refreshInterval: 1_000 });
+      await act(async () => {});
+      expect(mockQueryEvents).toHaveBeenCalledTimes(2);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect(mockQueryEvents).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

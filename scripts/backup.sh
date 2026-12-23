@@ -1,64 +1,142 @@
 #!/usr/bin/env bash
+# =============================================================================
+# Trident — Automated PostgreSQL Backup Script
+# =============================================================================
+# Generates a compressed, custom-format PostgreSQL dump with SHA-256 checksum.
+# Preserves table partitions, indexes, constraints, and sequences. Optionally
+# encrypts the dump, copies it off-site to S3-compatible object storage and
+# prunes old local copies (issue #794).
+#
+# This is the single backup script: the Helm chart's backup CronJob
+# (helm/trident/templates/backup-cronjob.yaml) runs a copy of this file kept
+# at helm/trident/files/backup.sh — scripts/test-backup-restore.sh fails if the
+# two drift apart.
+#
+# Usage:
+#   ./scripts/backup.sh [output_dir]
+#
+# Required Environment:
+#   DATABASE_URL — Connection string to the source PostgreSQL instance
+#
+# Optional Environment:
+#   BACKUP_ENCRYPTION_PASSPHRASE — when set, the dump is encrypted with
+#       AES-256-CBC (PBKDF2) via openssl and stored as <name>.dump.enc;
+#       the plaintext dump is removed. scripts/restore.sh decrypts it when it
+#       is given the same passphrase.
+#   BACKUP_S3_URI — e.g. s3://my-bucket/trident. When set, the (encrypted)
+#       dump and its checksum are copied there with the aws CLI. Credentials,
+#       region and a custom endpoint (AWS_ENDPOINT_URL) come from the usual
+#       AWS_* variables. Retention for the off-site copies is owned by the
+#       bucket's lifecycle policy, not by this script.
+#   BACKUP_RETENTION_DAYS — local copies in output_dir older than this many
+#       days are deleted after a successful backup (default 30, 0 disables).
+#   PUSHGATEWAY_URL — when set, the metrics below are also pushed to a
+#       Prometheus Pushgateway (for runs that have no node_exporter textfile
+#       collector, such as a Kubernetes CronJob).
+#
+# Metrics:
+#   On exit, writes trident_database_backup_last_success_timestamp_seconds
+#   (only on success) and trident_database_backup_last_attempt_timestamp_seconds
+#   (always) to node_exporter's textfile collector directory, so
+#   monitoring/alerts.yml's TridentDatabaseBackupFailed can tell a healthy
+#   backup cadence from a job that stopped running or started failing.
+#   Override the directory with TEXTFILE_COLLECTOR_DIR if it is not at
+#   node_exporter's default.
+# =============================================================================
+
 set -euo pipefail
 
-# Trident Database Backup Script
-# Performs a compressed custom-format pg_dump, calculates a SHA-256 checksum,
-# encrypts the archive if BACKUP_ENCRYPTION_KEY or GPG recipient is configured,
-# syncs to off-site object storage (AWS S3 / GCS via s3cmd or aws cli if configured),
-# and emits the backup success metric for node_exporter textfile collector.
+OUTPUT_DIR="${1:-./backups}"
+mkdir -p "$OUTPUT_DIR"
+TEXTFILE_COLLECTOR_DIR="${TEXTFILE_COLLECTOR_DIR:-/var/lib/node_exporter/textfile_collector}"
+BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 
-BACKUP_DIR="${1:-/var/backups/trident}"
-TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-FILENAME="trident_db_backup_${TIMESTAMP}.dump"
-FILEPATH="${BACKUP_DIR}/${FILENAME}"
-METRICS_DIR="${NODE_EXPORTER_TEXTFILE_DIR:-/var/lib/node_exporter/textfile}"
-METRIC_FILE="${METRICS_DIR}/trident_backup.prom"
-
-mkdir -p "${BACKUP_DIR}"
-mkdir -p "${METRICS_DIR}"
-
-echo "Starting Trident database backup to ${FILEPATH}..."
-
-# Run pg_dump in custom format with maximum compression
-if ! pg_dump "${DATABASE_URL}" -Fc --compress=9 -f "${FILEPATH}"; then
-    echo "ERROR: pg_dump failed" >&2
-    # Emit failure metric or remove success metric
-    echo 'trident_db_backup_success 0' > "${METRIC_FILE}"
-    exit 1
+if [[ -z "${DATABASE_URL:-}" ]]; then
+  echo "[-] ERROR: DATABASE_URL environment variable is required." >&2
+  exit 1
 fi
 
-# Encrypt if key/gpg is available
-if [ -n "${BACKUP_ENCRYPTION_KEY:-}" ]; then
-    # If symmetric encryption key is provided via openssl
-    openssl enc -aes-256-cbc -salt -in "${FILEPATH}" -out "${FILEPATH}.enc" -k "${BACKUP_ENCRYPTION_KEY}"
-    mv "${FILEPATH}.enc" "${FILEPATH}"
-elif command -v gpg >/dev/null 2>&1 && [ -n "${BACKUP_GPG_RECIPIENT:-}" ]; then
-    gpg --encrypt --recipient "${BACKUP_GPG_RECIPIENT}" --output "${FILEPATH}.gpg" "${FILEPATH}"
-    mv "${FILEPATH}.gpg" "${FILEPATH}"
+write_metric() {
+  # Best-effort: a missing/unwritable textfile collector directory or an
+  # unreachable Pushgateway must never fail the backup itself, only the
+  # observability of it.
+  local metric_file="${TEXTFILE_COLLECTOR_DIR}/trident_database_backup.prom"
+  local now
+  now=$(date +%s)
+  local body
+  body="trident_database_backup_last_attempt_timestamp_seconds ${now}"
+  if [[ "$1" == "success" ]]; then
+    body+=$'\n'"trident_database_backup_last_success_timestamp_seconds ${now}"
+  fi
+  if mkdir -p "$TEXTFILE_COLLECTOR_DIR" 2>/dev/null; then
+    { printf '%s\n' "$body" > "${metric_file}.tmp" && mv "${metric_file}.tmp" "$metric_file"; } 2>/dev/null || true
+  fi
+  if [[ -n "${PUSHGATEWAY_URL:-}" ]]; then
+    printf '%s\n' "$body" \
+      | curl --silent --show-error --max-time 10 --data-binary @- \
+          "${PUSHGATEWAY_URL%/}/metrics/job/trident_database_backup" 2>/dev/null || true
+  fi
+}
+
+on_failure() {
+  echo "[-] Backup failed." >&2
+  write_metric "failure"
+}
+trap on_failure ERR
+
+TIMESTAMP=$(date -u +"%Y%m%d_%H%M%SZ")
+BACKUP_FILENAME="trident_db_backup_${TIMESTAMP}.dump"
+BACKUP_PATH="${OUTPUT_DIR}/${BACKUP_FILENAME}"
+
+echo "[+] Starting Trident PostgreSQL backup at ${TIMESTAMP}..."
+echo "[+] Target output: ${BACKUP_PATH}"
+
+START_TIME=$(date +%s)
+
+# Use custom format (-Fc) with maximum compression (-Z 6)
+pg_dump \
+  --format=custom \
+  --compress=6 \
+  --verbose \
+  --no-owner \
+  --no-privileges \
+  --dbname="$DATABASE_URL" \
+  --file="$BACKUP_PATH"
+
+if [[ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]]; then
+  echo "[+] Encrypting backup (AES-256-CBC, PBKDF2)..."
+  openssl enc -aes-256-cbc -pbkdf2 -salt \
+    -pass env:BACKUP_ENCRYPTION_PASSPHRASE \
+    -in "$BACKUP_PATH" -out "${BACKUP_PATH}.enc"
+  rm -f "$BACKUP_PATH"
+  BACKUP_PATH="${BACKUP_PATH}.enc"
+  BACKUP_FILENAME="${BACKUP_FILENAME}.enc"
 fi
 
-# Generate SHA-256 checksum
-sha256sum "${FILEPATH}" > "${FILEPATH}.sha256"
+END_TIME=$(date +%s)
+DURATION=$((END_TIME - START_TIME))
 
-# Off-site upload if S3 destination is configured
-if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
-    if command -v aws >/dev/null 2>&1; then
-        aws s3 cp "${FILEPATH}" "s3://${BACKUP_S3_BUCKET}/${FILENAME}"
-        aws s3 cp "${FILEPATH}.sha256" "s3://${BACKUP_S3_BUCKET}/${FILENAME}.sha256"
-    elif command -v s3cmd >/dev/null 2>&1; then
-        s3cmd put "${FILEPATH}" "s3://${BACKUP_S3_BUCKET}/${FILENAME}"
-        s3cmd put "${FILEPATH}.sha256" "s3://${BACKUP_S3_BUCKET}/${FILENAME}.sha256"
-    fi
+# Generate SHA-256 Checksum (of the stored artifact, i.e. after encryption)
+echo "[+] Computing SHA-256 checksum..."
+( cd "$OUTPUT_DIR" && sha256sum "$BACKUP_FILENAME" > "${BACKUP_FILENAME}.sha256" )
+CHECKSUM_PATH="${BACKUP_PATH}.sha256"
+
+SIZE=$(du -h "$BACKUP_PATH" | cut -f1)
+echo "[+] Backup successfully completed in ${DURATION}s (${SIZE})."
+echo "[+] Artifact: ${BACKUP_PATH}"
+echo "[+] Checksum: $(cat "$CHECKSUM_PATH")"
+
+if [[ -n "${BACKUP_S3_URI:-}" ]]; then
+  echo "[+] Copying backup off-site to ${BACKUP_S3_URI%/}/ ..."
+  aws s3 cp "$BACKUP_PATH" "${BACKUP_S3_URI%/}/${BACKUP_FILENAME}"
+  aws s3 cp "$CHECKSUM_PATH" "${BACKUP_S3_URI%/}/${BACKUP_FILENAME}.sha256"
+  echo "[+] Off-site copy complete."
 fi
 
-# Emit success metric for node_exporter textfile collector and TridentDatabaseBackupFailed alert
-cat <<EOF > "${METRIC_FILE}"
-# HELP trident_db_backup_success Last backup success status (1 = success, 0 = failure)
-# TYPE trident_db_backup_success gauge
-trident_db_backup_success 1
-# HELP trident_db_backup_last_timestamp_seconds Timestamp of the last successful backup
-# TYPE trident_db_backup_last_timestamp_seconds gauge
-trident_db_backup_last_timestamp_seconds $(date +%s)
-EOF
+if [[ "$BACKUP_RETENTION_DAYS" -gt 0 ]]; then
+  echo "[+] Removing local backups older than ${BACKUP_RETENTION_DAYS} days from ${OUTPUT_DIR}..."
+  find "$OUTPUT_DIR" -maxdepth 1 -type f -name 'trident_db_backup_*' \
+    -mtime "+${BACKUP_RETENTION_DAYS}" -delete
+fi
 
-echo "Backup completed successfully: ${FILEPATH}"
+write_metric "success"

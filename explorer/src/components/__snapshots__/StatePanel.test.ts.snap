@@ -1,0 +1,234 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`StatePanel > renders api_error 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="api_unreachable">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v6a4 4 0 014 4h10a4 4 0 014-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4z" />
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 11v4m0 0h.01" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">The indexer is unavailable right now</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">The Trident indexer returned an error. This is usually temporary, so try again in a moment.</p>
+<p class="text-xs text-gray-400 font-mono break-all mt-3">HTTP 500</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders empty_result 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="status" data-state="no_events">
+<div class="text-indigo-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">No matching events</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">No events match your filter criteria (transfer).</p>
+<p class="text-xs text-gray-400 font-mono break-all mt-3">Try clearing filters or using a different search.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Clear filters</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders event_not_found 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="not_found">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">This event is not in the index</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">Trident could not find this event. It may have been indexed after this ID was collected, or it has rotated out of the index&#39;s retention window. Go back to the contract and check its recent events.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders indexer_behind 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="status" data-state="not_indexed">
+<div class="text-indigo-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Indexer is catching up</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">The indexer is currently behind. Results may be incomplete or delayed.</p>
+<p class="text-xs text-gray-400 font-mono break-all mt-3">Last indexed: 1000. Current ledger: 1120. about 10 mins behind.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders invalid_contract 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="invalid_contract">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">That doesn&#39;t look like a Stellar contract address</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">A Soroban contract address is a 56-character string starting with C (for example C…) and ends in a valid checksum. Double-check for typos, copy the full address, and search again.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders invalid_event_id 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="not_found">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">That does not look like an event ID</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">Event IDs look like 58d2bb36-… — a string of hex digits and dashes. The ID in this link does not match, so this event could not be loaded.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders no_data 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="status" data-state="no_events">
+<div class="text-indigo-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">No events yet</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">Trident has not recorded any events for this contract yet. If it was just deployed, its events will appear here once it emits one.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders not_configured 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="api_unreachable">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v6a4 4 0 014 4h10a4 4 0 014-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4z" />
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 11v4m0 0h.01" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Explorer is not configured</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">The explorer data key is missing or invalid. This is a configuration problem on our side, not your connection.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders not_found 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="not_found">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Contract not found</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">No contract exists at this address on the selected network.</p>
+<p class="text-xs text-gray-400 font-mono break-all mt-3">Address: CABC</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders rate_limited 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="api_unreachable">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v6a4 4 0 014 4h10a4 4 0 014-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4z" />
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 11v4m0 0h.01" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Rate limit reached</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">You are browsing faster than the explorer allows. This resets on its own in a moment.</p>
+<p class="text-xs text-gray-400 font-mono break-all mt-3">Free tier: 60 req/min. Get an API key for higher limits.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="https://app.trident.dev/signup" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Get an API key<svg class="ml-1 inline-block h-3 w-3 align-baseline" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+<path d="M4 2.5H2.5v7h7V8M6.5 2h3.5v3.5M10 2 5.5 6.5">
+</path>
+</svg>
+<span class="sr-only"> (opens in a new tab)</span>
+</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders timeout 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="api_unreachable">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v6a4 4 0 014 4h10a4 4 0 014-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4z" />
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 11v4m0 0h.01" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Request timed out</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">The Trident indexer took too long to answer. It may be under high load, so try again in a moment.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders unknown 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="api_unreachable">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v6a4 4 0 014 4h10a4 4 0 014-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4z" />
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 11v4m0 0h.01" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Something went wrong</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">An unexpected error occurred. Please try again.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;
+
+exports[`StatePanel > renders unreachable 1`] = `
+"<div class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-12 text-center" role="alert" data-state="api_unreachable">
+<div class="text-red-300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="w-9 h-9 mx-auto" aria-hidden="true">
+<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v6a4 4 0 014 4h10a4 4 0 014-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4z" />
+<path stroke-linecap="round" stroke-linejoin="round" d="M12 11v4m0 0h.01" />
+</svg>
+</div>
+<h2 class="text-base font-semibold text-white mt-4">Could not reach the indexer</h2>
+<p class="text-sm text-gray-400 max-w-xl mx-auto mt-2 leading-relaxed">The explorer could not reach the Trident indexer. This is usually temporary, so try again in a moment.</p>
+<div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+<a href class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-indigo-600 hover:bg-indigo-500 text-white">Try again</a>
+<a href="/contract/CABC?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to events</a>
+<a href="/explorer?network=testnet" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white">Back to search</a>
+</div>
+</div>"
+`;

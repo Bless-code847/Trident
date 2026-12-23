@@ -28,6 +28,7 @@ Requires `X-API-Key` header. See [Authentication](/api-reference/authentication)
 | `topic_1`     | `string`  | —        | Filter by the second event topic.                                               |
 | `from_ledger` | `integer` | —        | Lower bound of ledger range, inclusive. Must be ≥ 0.                            |
 | `to_ledger`   | `integer` | —        | Upper bound of ledger range, inclusive. Must be ≥ `from_ledger`.              |
+| `event_type`  | `string`  | —        | Filter by event type. One of: `contract`, `system`, `diagnostic`.               |
 | `network`     | `string`  | `testnet`| Network to query. One of: `testnet`, `mainnet`.                               |
 | `limit`       | `integer` | `50`     | Max events per page. Range: 1–200.                                             |
 | `after`       | `string`  | —        | Opaque pagination cursor from a previous response. See [Pagination](/api-reference/pagination). |

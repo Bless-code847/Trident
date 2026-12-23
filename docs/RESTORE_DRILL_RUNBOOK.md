@@ -8,11 +8,17 @@ real automated backup to restore from — **neither exists yet** (see
 "What's still missing" below). Treat this as the tooling/procedure baseline
 the production drill will build on, not as a substitute for it.
 
-## Backup automation and off-site copy status
+## Backup automation status (issue #794)
 
-Automated daily backups are now configured via `scripts/backup.sh`, backed by the Trident Helm chart CronJob with encrypted off-site object storage synchronization and retention policies. A "production-shaped
-backup from staging" (#501's first scope item) cannot be taken because there
-is no defined backup artifact or schedule to draw one from yet.
+#501 depends on #431 ("automated Postgres backups with a restore we have
+actually performed"). The backup tooling now exists: `scripts/backup.sh`
+(the only backup script) takes a custom-format `pg_dump`, can encrypt it,
+copy it off-site to S3-compatible storage and prune local copies, and the
+Helm chart ships an opt-in backup CronJob that runs it on a schedule (see
+`docs/runbooks/postgres-backup-restore.md`). What does **not** exist yet is a
+drill that restores a *scheduled, off-site* backup from a real environment, so
+the "production-shaped backup from staging" (#501's first scope item) is still
+outstanding. This document remains the tooling/procedure baseline for it.
 
 ## What this drill proves
 
@@ -93,8 +99,9 @@ relied on for a real incident.
 
 ## What's still missing (blocks calling #501 fully done)
 
-- **A real backup to restore** — #431 is open; there is no scheduled
-  production backup this drill could have used instead of a synthetic one.
+- **A real backup to restore** — the scheduled, off-site backup path exists
+  (opt-in Helm CronJob) but has not yet produced a backup from a real
+  environment that this drill could restore instead of a synthetic one.
 - **A production-shaped dataset** — this drill's 50,000 synthetic rows
   exercise the partitioning and index behavior correctly, but say nothing
   about restore time at production scale (more partitions, more indexes,

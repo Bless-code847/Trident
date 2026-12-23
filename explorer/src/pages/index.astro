@@ -1,6 +1,7 @@
 ---
 import { Code } from 'astro:components';
 import Landing from '../layouts/Landing.astro';
+import ExternalLink from '../components/ExternalLink.astro';
 import GradientText from '../components/reactbits/GradientText';
 import Squares from '../components/reactbits/Squares';
 import { buttonVariants } from '../components/ui/button';
@@ -106,14 +107,10 @@ const ecosystem = [
       </p>
       <div class="mt-9 flex flex-wrap items-center justify-center gap-3">
         <a href="/explorer" class={buttonVariants({ size: 'lg' })}>Open the explorer</a>
-        <a
+        <ExternalLink
           href="https://docs.trident.dev"
-          target="_blank"
-          rel="noopener noreferrer"
           class={buttonVariants({ variant: 'outline', size: 'lg' })}
-        >
-          Read the docs
-        </a>
+        >Read the docs</ExternalLink>
       </div>
     </div>
   </section>

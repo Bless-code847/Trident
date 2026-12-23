@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/Depo-dev/trident/services/api/internal/httputil"
 )
 
 func okHandler(called *bool) http.Handler {
@@ -162,8 +165,8 @@ func TestCORS(t *testing.T) {
 				if !ok {
 					t.Fatal("403 body missing 'error' object")
 				}
-				if errObj["code"] != "CORS_FORBIDDEN" {
-					t.Errorf("error.code: got %v, want CORS_FORBIDDEN", errObj["code"])
+				if errObj["code"] != "FORBIDDEN" {
+					t.Errorf("error.code: got %v, want FORBIDDEN", errObj["code"])
 				}
 				if errObj["message"] != "origin not allowed" {
 					t.Errorf("error.message: got %v, want 'origin not allowed'", errObj["message"])
@@ -174,6 +177,88 @@ func TestCORS(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCORS_ExposesClientHeaders covers issue #951: browsers can only read
+// non-safelisted response headers listed in Access-Control-Expose-Headers, so
+// the rate-limit headers, Retry-After and the request id must be listed on
+// every allowed CORS response, including errors written by inner middleware.
+func TestCORS_ExposesClientHeaders(t *testing.T) {
+	want := []string{"Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "X-Request-ID"}
+
+	rateLimited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		httputil.WriteErrorCtx(r.Context(), w, http.StatusTooManyRequests, httputil.RATE_LIMITED, "rate limit exceeded")
+	})
+
+	for _, method := range []string{http.MethodGet, http.MethodOptions} {
+		t.Run(method, func(t *testing.T) {
+			handler := RequestID(CORS([]string{"https://allowed.com"})(rateLimited))
+			req := httptest.NewRequest(method, "/v1/events", nil)
+			req.Header.Set("Origin", "https://allowed.com")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			exposed := map[string]bool{}
+			for _, h := range strings.Split(rr.Header().Get("Access-Control-Expose-Headers"), ",") {
+				exposed[http.CanonicalHeaderKey(strings.TrimSpace(h))] = true
+			}
+			for _, h := range want {
+				if !exposed[http.CanonicalHeaderKey(h)] {
+					t.Errorf("Access-Control-Expose-Headers %q is missing %s", rr.Header().Get("Access-Control-Expose-Headers"), h)
+				}
+			}
+			if method == http.MethodGet {
+				if rr.Code != http.StatusTooManyRequests {
+					t.Fatalf("status = %d, want 429 from the inner handler", rr.Code)
+				}
+				if rr.Header().Get("Retry-After") != "30" {
+					t.Errorf("Retry-After = %q, want 30", rr.Header().Get("Retry-After"))
+				}
+			}
+		})
+	}
+
+	t.Run("no Origin header: no CORS headers", func(t *testing.T) {
+		called := false
+		handler := CORS([]string{"https://allowed.com"})(okHandler(&called))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+		if got := rr.Header().Get("Access-Control-Expose-Headers"); got != "" {
+			t.Errorf("Access-Control-Expose-Headers = %q, want empty without Origin", got)
+		}
+	})
+}
+
+// TestCORS_RejectionUsesSharedErrorEnvelope covers issue #952: a rejected
+// origin gets the standard error body with a documented code and the request
+// id the outer RequestID middleware put on the response.
+func TestCORS_RejectionUsesSharedErrorEnvelope(t *testing.T) {
+	called := false
+	handler := RequestID(CORS([]string{"https://allowed.com"})(okHandler(&called)))
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+	req.Header.Set("Origin", "https://not-allowed.example")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rr.Code)
+	}
+	if called {
+		t.Error("next handler must not run for a rejected origin")
+	}
+	var body httputil.ErrorResponse
+	if err := json.NewDecoder(rr.Body).Decode(&body); err != nil {
+		t.Fatalf("decode 403 body: %v", err)
+	}
+	if body.Error.Code != httputil.FORBIDDEN {
+		t.Errorf("error.code = %q, want FORBIDDEN", body.Error.Code)
+	}
+	reqID := rr.Header().Get(RequestIDHeader)
+	if reqID == "" || body.Error.RequestID != reqID {
+		t.Errorf("error.request_id = %q, want the X-Request-ID response header %q", body.Error.RequestID, reqID)
 	}
 }
 

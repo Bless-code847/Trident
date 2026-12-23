@@ -53,6 +53,16 @@ export const options = {
   },
 };
 
+import { SharedArray } from "k6/data";
+
+const eventVariety = new SharedArray("mainnet event variety for events-load", function() {
+  try {
+    return JSON.parse(open("./fixtures/mainnet_event_variety.json"));
+  } catch (e) {
+    return [];
+  }
+});
+
 // A tiny in-process cache of ids seen from list responses, shared across
 // iterations of the "get" scenario within a VU (k6 VUs don't share JS state
 // across each other, so this is best-effort per-VU, which is fine — the
@@ -60,7 +70,9 @@ export const options = {
 let knownIds = [];
 
 export function listEvents() {
-  const res = http.get(`${BASE_URL}/v1/events?limit=50`, { headers });
+  const varietyItem = eventVariety.length > 0 ? eventVariety[Math.floor(Math.random() * eventVariety.length)] : null;
+  const queryParam = varietyItem && varietyItem.contract_id ? `?limit=50&contract_id=${encodeURIComponent(varietyItem.contract_id)}` : "?limit=50";
+  const res = http.get(`${BASE_URL}/v1/events${queryParam}`, { headers });
   check(res, {
     "list: status is 200 or 401 (no key configured)": (r) =>
       r.status === 200 || r.status === 401,

@@ -142,3 +142,27 @@ func TestContract_GlobalConcurrencyLimit_503(t *testing.T) {
 		t.Error("shed response missing Retry-After header")
 	}
 }
+
+// TestContract_CORSRejection403 verifies the CORS rejection conforms to the
+// documented 403 (CORSForbidden) response in api/openapi.yaml — the shared
+// ErrorResponse body with a catalogued code and request_id (issue #952).
+func TestContract_CORSRejection403(t *testing.T) {
+	doc := contracttest.LoadSpec(t)
+	router := contracttest.NewRouter(t, doc)
+
+	called := false
+	mw := RequestID(CORS([]string{"https://allowed.com"})(okHandler(&called)))
+
+	req := withDevServer(httptest.NewRequest(http.MethodGet, "/v1/events", nil))
+	req.Header.Set("Origin", "https://not-allowed.example")
+	rr := httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("want 403, got %d", rr.Code)
+	}
+	if _, ok := doc.Paths.Find("/v1/events").Get.Responses.Map()["403"]; !ok {
+		t.Fatal("api/openapi.yaml must document the 403 CORS rejection on GET /v1/events")
+	}
+	contracttest.ValidateResponse(t, router, req, rr.Code, rr.Header(), rr.Body.Bytes())
+}
