@@ -269,7 +269,7 @@ function filterUrl(overrides: Record<string, string>): string {
                 class="hover:bg-gray-900/60 cursor-pointer transition-colors"
                 data-href={`/contract/${address}/event/${e.id}?network=${network}`}
               >
-                <td class="px-4 py-3 text-gray-400 whitespace-nowrap text-xs" title={e.ledger_timestamp}>
+                <td class="px-4 py-3 text-gray-400 whitespace-nowrap text-xs" data-ts={e.ledger_timestamp} title={e.ledger_timestamp}>
                   {relativeTime(e.ledger_timestamp)}
                 </td>
                 <td class="px-4 py-3 font-mono text-gray-300 text-xs">
@@ -337,6 +337,8 @@ function filterUrl(overrides: Record<string, string>): string {
 
 <script>
   import '../../../lib/contract-sse';
+  import { startRelativeTimeUpdates } from '../../../lib/relative-time';
+  startRelativeTimeUpdates(document);
 </script>
 
 <script>
