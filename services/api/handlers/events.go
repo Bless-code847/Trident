@@ -56,7 +56,8 @@ func SetEventsClient(client gen.EventsClient) {
 // one must change the gRPC request: a filter that is accepted but not forwarded
 // returns unfiltered data with a 200 (issue #950).
 var listEventsQueryParams = []string{
-	"limit", "ledgerFrom", "ledgerTo", "contractId", "cursor", "event_type", "topic0", "topic1",
+	"limit", "ledgerFrom", "ledgerTo", "contractId", "cursor", "event_type",
+	"topic0", "topic1", "topic2", "topic3", "txHash", "order",
 }
 
 // ListEvents handles GET /v1/events (issues #42, #44, #143).
@@ -90,6 +91,18 @@ func ListEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	txHash, verr := validation.ValidateTransactionHash("txHash", q.Get("txHash"))
+	if verr != nil {
+		httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
+		return
+	}
+
+	order, verr := validation.ValidateOrder("order", q.Get("order"))
+	if verr != nil {
+		httputil.WriteErrorCtx(r.Context(), w, http.StatusBadRequest, httputil.INVALID_ARGUMENT, verr.Message)
+		return
+	}
+
 	// Decode opaque cursor → internal paging token (issues #44, #222).
 	pagingToken, verr := validation.ValidateCursor("cursor", q.Get("cursor"))
 	if verr != nil {
@@ -107,13 +120,17 @@ func ListEvents(w http.ResponseWriter, r *http.Request) {
 	network := middleware.NetworkFromContext(r.Context())
 
 	grpcReq := &gen.ListEventsRequest{
-		ContractId: params.ContractID,
-		Topic_0:    q.Get("topic0"),
-		Topic_1:    q.Get("topic1"),
-		Cursor:     pagingToken,
-		Limit:      uint32(params.Limit),
-		Network:    network,
-		EventType:  params.EventType,
+		ContractId:      params.ContractID,
+		Topic_0:         q.Get("topic0"),
+		Topic_1:         q.Get("topic1"),
+		Topic_2:         q.Get("topic2"),
+		Topic_3:         q.Get("topic3"),
+		TransactionHash: txHash,
+		Order:           eventOrderToProto(order),
+		Cursor:          pagingToken,
+		Limit:           uint32(params.Limit),
+		Network:         network,
+		EventType:       params.EventType,
 	}
 
 	if params.LedgerFrom != nil {
@@ -130,7 +147,7 @@ func ListEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		statusCode, code := httputil.GRPCToHTTP(err)
 		slog.ErrorContext(r.Context(), "grpc ListEvents failed", "err", err)
-		httputil.WriteErrorCtx(r.Context(), w, statusCode, code, "failed to fetch events")
+		httputil.WriteErrorCtx(r.Context(), w, statusCode, code, httputil.GRPCClientMessage(err, "failed to fetch events"))
 		return
 	}
 
@@ -223,6 +240,14 @@ func GetEvent(w http.ResponseWriter, r *http.Request) {
 func eventETag(id string) string {
 	sum := sha256.Sum256([]byte(eventRepresentationVersion + ":" + id))
 	return fmt.Sprintf(`"%s"`, hex.EncodeToString(sum[:])[:32])
+}
+
+// eventOrderToProto maps a value from validation.ValidateOrder to its wire enum.
+func eventOrderToProto(order string) gen.EventOrder {
+	if order == validation.OrderDesc {
+		return gen.EventOrder_EVENT_ORDER_DESC
+	}
+	return gen.EventOrder_EVENT_ORDER_ASC
 }
 
 // protoEventToJSON converts a proto Event to EventJSON
