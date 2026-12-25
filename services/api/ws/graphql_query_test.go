@@ -426,6 +426,11 @@ func TestGQLIsSubscription(t *testing.T) {
 		{"empty document", ``, true},
 		{"whitespace only", `   `, true},
 		{"unrecognised root field", `{ somethingElse { id } }`, true},
+
+		// issue #1007: a comment line ahead of the real operation keyword
+		// must not hide it from the classifier.
+		{"query preceded by a comment line", "# a note\nquery { events { events { id } } }", false},
+		{"subscription preceded by a comment line", "# a note\nsubscription { contractEvents(contractId: \"C1\") { id } }", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -491,6 +496,21 @@ func TestGQLParseQuery_VariablesOverrideInlineArgs(t *testing.T) {
 	}
 	if n, _ := gqlInt(op.variables, "limit"); n != 50 {
 		t.Errorf("limit = %d, want 50", n)
+	}
+}
+
+func TestGQLParseQuery_IgnoresCommentedOutArgument(t *testing.T) {
+	// A comment line containing a decoy argument must not override the real
+	// one (issue #1007).
+	op, err := gqlParseQuery(payload(t,
+		"# contractId: \"CDECOY\"\nquery { events(contractId: \"CREAL\") { events { id } } }",
+		nil,
+	))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got := gqlString(op.variables, "contractId"); got != "CREAL" {
+		t.Errorf("contractId = %q, want CREAL (decoy from comment must be ignored)", got)
 	}
 }
 

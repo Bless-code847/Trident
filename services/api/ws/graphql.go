@@ -511,6 +511,46 @@ var (
 // filter matches every event.
 type gqlTopicFilter map[int]string
 
+// gqlStripComments removes GraphQL '#' line comments from a document before
+// it is matched by the regex-based parsing below (issue #1007): a comment
+// placed ahead of the real operation, or one that itself contains a
+// contractId/topic0-shaped string, would otherwise be picked up as if it
+// were the real argument. A '#' inside a quoted string is not a comment and
+// is left alone.
+func gqlStripComments(doc string) string {
+	var b strings.Builder
+	for i, line := range strings.Split(doc, "\n") {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		inString := false
+		escaped := false
+		cut := len(line)
+		for j := 0; j < len(line); j++ {
+			c := line[j]
+			if escaped {
+				escaped = false
+				continue
+			}
+			switch c {
+			case '\\':
+				if inString {
+					escaped = true
+				}
+			case '"':
+				inString = !inString
+			case '#':
+				if !inString {
+					cut = j
+					j = len(line)
+				}
+			}
+		}
+		b.WriteString(line[:cut])
+	}
+	return b.String()
+}
+
 // gqlParseSubscribe extracts contractId and the topic filters from a subscribe payload.
 // Variables take precedence over inline query arguments.
 func gqlParseSubscribe(payload json.RawMessage) (contractID string, topics gqlTopicFilter, err error) {
@@ -538,8 +578,10 @@ func gqlParseSubscribe(payload json.RawMessage) (contractID string, topics gqlTo
 		}
 	}
 
+	query := gqlStripComments(p.Query)
+
 	if contractID == "" {
-		if m := reContractID.FindStringSubmatch(p.Query); len(m) == 2 {
+		if m := reContractID.FindStringSubmatch(query); len(m) == 2 {
 			contractID = m[1]
 		}
 	}
@@ -547,7 +589,7 @@ func gqlParseSubscribe(payload json.RawMessage) (contractID string, topics gqlTo
 	for _, arg := range gqlTopicArgs {
 		if v, ok := p.Variables[arg.name].(string); ok && v != "" {
 			topics[arg.position] = v
-		} else if m := arg.inline.FindStringSubmatch(p.Query); len(m) == 2 {
+		} else if m := arg.inline.FindStringSubmatch(query); len(m) == 2 {
 			topics[arg.position] = m[1]
 		}
 	}

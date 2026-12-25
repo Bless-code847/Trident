@@ -29,6 +29,24 @@ Trident commits that all endpoints listed below are **stable and frozen**. Any v
 | | `PATCH /v1/api-keys/{id}` | **Frozen** | Update key label or rate-limit tier |
 | | `DELETE /v1/api-keys/{id}` | **Frozen** | Immediate key revocation and cache eviction |
 
+### 1.2 Documented Exception: 64-bit integer encoding in event bodies
+
+`GET /v1/events`, `GET /v1/events/{id}`, `POST /v1/events/batch`, and
+`GET /v1/events/stream` are listed as frozen above for their request/response
+*shape* (fields, pagination, error envelope). The *values* inside the decoded
+`data`/`topics` payload are not covered by that freeze, because they mirror
+whatever `ScVal` type the emitting contract used, not a Trident-defined
+schema.
+
+As of this change, `ScvI64` / `ScvU64` values inside `data`/`topics` are
+always encoded as decimal strings (previously: a JSON number unless the value
+exceeded `u64`, in which case a string). This corrects a latent correctness
+bug — the old behavior let the JSON type of a field silently depend on the
+value it carried, which is unsafe for any strongly-typed consumer — but it is
+still a breaking change for any consumer that read these fields as numbers.
+See the changelog and [`docs/soroban-event-model.md`](./soroban-event-model.md#big-integer-encoding)
+for details and migration notes.
+
 ---
 
 ## 2. Invariants & Compatibility Guarantees

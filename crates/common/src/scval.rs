@@ -225,24 +225,26 @@ pub fn scval_to_json(val: &ScVal) -> Json {
         ScVal::String(s) => Json::String(s.to_utf8_string_lossy()),
         ScVal::U32(n) => Json::from(*n),
         ScVal::I32(n) => Json::from(*n),
-        ScVal::U64(n) => Json::from(*n),
-        ScVal::I64(n) => Json::from(*n),
+        // Canonical rule (issue #1008): every integer type of 64 bits or more
+        // is always encoded as a decimal string, never a JSON number. U64/I64
+        // range entirely over 2^53 (JS's Number.MAX_SAFE_INTEGER), so "number
+        // when it happens to fit" (the old U128/I128 behaviour below) is not
+        // an option for them at all; U128/I128 are changed to match so the
+        // same field never flips between a number and a string depending on
+        // its value, which is what the old "number if <= u64::MAX" rule for
+        // U128 did (and did so at the wrong threshold -- 2^64, not 2^53,
+        // corrupting every value in between in a JS consumer). U256/I256 were
+        // already always strings and are unchanged. Documented in
+        // docs/API_STABILITY.md and docs/soroban-event-model.md.
+        ScVal::U64(n) => Json::String(n.to_string()),
+        ScVal::I64(n) => Json::String(n.to_string()),
         ScVal::U128(parts) => {
             let v = ((parts.hi as u128) << 64) | (parts.lo as u128);
-            // Use string for values that overflow JSON's safe integer range
-            if v <= u64::MAX as u128 {
-                Json::from(v as u64)
-            } else {
-                Json::String(v.to_string())
-            }
+            Json::String(v.to_string())
         }
         ScVal::I128(parts) => {
             let v = ((parts.hi as i128) << 64) | (parts.lo as i128);
-            if v >= i64::MIN as i128 && v <= i64::MAX as i128 {
-                Json::from(v as i64)
-            } else {
-                Json::String(v.to_string())
-            }
+            Json::String(v.to_string())
         }
         ScVal::U256(parts) => Json::String(u256_limbs_to_decimal([
             parts.hi_hi,
@@ -290,15 +292,51 @@ pub fn scval_to_json(val: &ScVal) -> Json {
     }
 }
 
-/// Convert a decoded `ScMap` to a JSON object. Shared by `ScVal::Map` and
+/// Convert a decoded `ScMap` to JSON. Shared by `ScVal::Map` and
 /// `ScVal::ContractInstance`'s `storage` field, which is the same underlying
 /// type (issue #209).
+///
+/// Two forms, chosen so the common case stays the friendly shape consumers
+/// already rely on, while no entry is ever silently dropped (issue #1009):
+///
+/// - If every key is a `Symbol` or `String` and they are pairwise distinct
+///   (by their decoded text — a `Symbol` and `String` with the same text
+///   still collide, since both stringify to it), this renders as a plain
+///   JSON object, exactly as before.
+/// - Otherwise — any other key type present, or two keys that would
+///   stringify to the same text — this renders as a JSON array of
+///   `{"key": ..., "value": ...}` entries, each with its key's own
+///   `scval_to_json` form (so the key's type is preserved, not flattened to
+///   text), and every entry present regardless of what its key stringifies
+///   to. A consumer tells the two forms apart by checking whether the
+///   decoded value is a JSON object or array (documented in
+///   docs/soroban-event-model.md).
 fn scmap_to_json(entries: &stellar_xdr::curr::ScMap) -> Json {
-    let obj: serde_json::Map<String, Json> = entries
-        .iter()
-        .map(|e| (scval_to_string(&e.key), scval_to_json(&e.val)))
-        .collect();
-    Json::Object(obj)
+    let mut seen = std::collections::HashSet::new();
+    let all_simple_and_unique = entries.iter().all(|e| match &e.key {
+        ScVal::Symbol(_) | ScVal::String(_) => seen.insert(scval_to_string(&e.key)),
+        _ => false,
+    });
+
+    if all_simple_and_unique {
+        let obj: serde_json::Map<String, Json> = entries
+            .iter()
+            .map(|e| (scval_to_string(&e.key), scval_to_json(&e.val)))
+            .collect();
+        Json::Object(obj)
+    } else {
+        Json::Array(
+            entries
+                .iter()
+                .map(|e| {
+                    serde_json::json!({
+                        "key": scval_to_json(&e.key),
+                        "value": scval_to_json(&e.val),
+                    })
+                })
+                .collect(),
+        )
+    }
 }
 
 /// Faithful JSON rendering of a `ContractInstance` value, in #209's shape:
@@ -683,6 +721,143 @@ mod tests {
         assert_eq!(
             scval_to_string(&roundtrip(&min_i256)),
             "-57896044618658097711785492504343953926634992332820282019728792003956564819968"
+        );
+    }
+
+    // ── 64-bit-and-wider integers are always JSON strings (#1008) ───────────
+
+    fn u128_parts(v: u128) -> stellar_xdr::curr::UInt128Parts {
+        stellar_xdr::curr::UInt128Parts {
+            hi: (v >> 64) as u64,
+            lo: v as u64,
+        }
+    }
+
+    fn i128_parts(v: i128) -> stellar_xdr::curr::Int128Parts {
+        stellar_xdr::curr::Int128Parts {
+            hi: (v >> 64) as i64,
+            lo: v as u64,
+        }
+    }
+
+    #[test]
+    fn u64_above_js_safe_integer_is_a_json_string() {
+        // 2^53: the first value a JS Number cannot represent exactly.
+        let v: u64 = 1u64 << 53;
+        let json = scval_to_json(&roundtrip(&ScVal::U64(v)));
+        assert_eq!(json, Json::String(v.to_string()));
+    }
+
+    #[test]
+    fn u64_max_is_a_json_string() {
+        let json = scval_to_json(&roundtrip(&ScVal::U64(u64::MAX)));
+        assert_eq!(json, Json::String(u64::MAX.to_string()));
+    }
+
+    #[test]
+    fn i64_min_is_a_json_string() {
+        let json = scval_to_json(&roundtrip(&ScVal::I64(i64::MIN)));
+        assert_eq!(json, Json::String(i64::MIN.to_string()));
+    }
+
+    #[test]
+    fn u128_just_above_js_safe_integer_is_a_json_string() {
+        let v: u128 = (1u128 << 53) + 1;
+        let val = ScVal::U128(u128_parts(v));
+        let json = scval_to_json(&roundtrip(&val));
+        assert_eq!(json, Json::String(v.to_string()));
+    }
+
+    #[test]
+    fn i128_just_below_negative_js_safe_integer_is_a_json_string() {
+        let v: i128 = -((1i128 << 53) + 1);
+        let val = ScVal::I128(i128_parts(v));
+        let json = scval_to_json(&roundtrip(&val));
+        assert_eq!(json, Json::String(v.to_string()));
+    }
+
+    #[test]
+    fn u128_small_value_is_still_a_json_string_not_a_number() {
+        // Values that fit comfortably in a JS number must still be strings:
+        // the rule is per-type, not per-value, so a field's JSON type never
+        // depends on which value happens to come through (issue #1008).
+        let val = ScVal::U128(u128_parts(7));
+        let json = scval_to_json(&roundtrip(&val));
+        assert_eq!(json, Json::String("7".to_string()));
+    }
+
+    // ── ScMap keys: lossless when they'd collide as text (#1009) ────────────
+
+    fn symbol(s: &str) -> ScVal {
+        ScVal::Symbol(ScSymbol(s.try_into().expect("symbol")))
+    }
+
+    fn map_of(entries: Vec<(ScVal, ScVal)>) -> ScVal {
+        ScVal::Map(Some(ScMap(
+            entries
+                .into_iter()
+                .map(|(key, val)| ScMapEntry { key, val })
+                .try_into()
+                .expect("map"),
+        )))
+    }
+
+    #[test]
+    fn map_with_only_unique_symbol_keys_renders_as_a_plain_object() {
+        let val = map_of(vec![
+            (symbol("a"), ScVal::U32(1)),
+            (symbol("b"), ScVal::U32(2)),
+        ]);
+        let json = scval_to_json(&roundtrip(&val));
+        assert!(json.is_object(), "want a plain object, got {json}");
+        assert_eq!(json["a"], 1);
+        assert_eq!(json["b"], 2);
+    }
+
+    #[test]
+    fn map_with_symbol_and_string_key_colliding_is_lossless() {
+        // Symbol("1") and String("1") both stringify to "1": the old
+        // implementation silently dropped one entry.
+        let val = map_of(vec![
+            (symbol("1"), ScVal::U32(10)),
+            (ScVal::String(stellar_xdr::curr::ScString("1".try_into().expect("string"))), ScVal::U32(20)),
+        ]);
+        let json = scval_to_json(&roundtrip(&val));
+        assert!(json.is_array(), "want the lossless array form, got {json}");
+        let entries = json.as_array().expect("array");
+        assert_eq!(entries.len(), 2, "both entries must survive: {json}");
+        let values: Vec<_> = entries.iter().map(|e| e["value"].clone()).collect();
+        assert!(values.contains(&Json::from(10)));
+        assert!(values.contains(&Json::from(20)));
+    }
+
+    #[test]
+    fn map_with_non_symbol_non_string_key_is_lossless() {
+        // U32(1) as a key: not a Symbol/String, so even alone it must use the
+        // lossless form (and preserve the key's own type, not flatten it).
+        let val = map_of(vec![(ScVal::U32(1), ScVal::U32(99))]);
+        let json = scval_to_json(&roundtrip(&val));
+        assert!(json.is_array(), "want the lossless array form, got {json}");
+        let entries = json.as_array().expect("array");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["key"], 1);
+        assert_eq!(entries[0]["value"], 99);
+    }
+
+    #[test]
+    fn map_with_duplicate_u32_and_i64_keys_stringifying_the_same_is_lossless() {
+        // U32(1) and I64(1) both stringify to "1" via scval_to_string, but
+        // neither is a Symbol/String, so this never even reaches the
+        // stringify-based collision check -- it already fails the
+        // "all keys are Symbol/String" test and takes the lossless path,
+        // which is what actually prevents the entries from colliding.
+        let val = map_of(vec![(ScVal::U32(1), ScVal::U32(1)), (ScVal::I64(1), ScVal::U32(2))]);
+        let json = scval_to_json(&roundtrip(&val));
+        assert!(json.is_array(), "want the lossless array form, got {json}");
+        assert_eq!(
+            json.as_array().expect("array").len(),
+            2,
+            "both entries must survive: {json}"
         );
     }
 }

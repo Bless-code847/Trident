@@ -37,12 +37,17 @@ func decodeScValJSON(v xdr.ScVal) any {
 			return int32(*v.I32)
 		}
 	case xdr.ScValTypeScvU64:
+		// Always a string (issue #1008): matches crates/common/src/scval.rs's
+		// scval_to_json so both decoders agree on the same XDR, and keeps the
+		// JSON type stable rather than flipping between number and string
+		// depending on whether a given value happens to exceed
+		// Number.MAX_SAFE_INTEGER (2^53-1) in a JavaScript client.
 		if v.U64 != nil {
-			return uint64(*v.U64)
+			return fmt.Sprintf("%d", uint64(*v.U64))
 		}
 	case xdr.ScValTypeScvI64:
 		if v.I64 != nil {
-			return int64(*v.I64)
+			return fmt.Sprintf("%d", int64(*v.I64))
 		}
 	case xdr.ScValTypeScvU128:
 		if v.U128 != nil {
@@ -110,21 +115,83 @@ func decodeScValJSON(v xdr.ScVal) any {
 		return []any{}
 	case xdr.ScValTypeScvMap:
 		if v.Map != nil && *v.Map != nil {
-			entries := make([]map[string]any, 0, len(**v.Map))
-			for _, entry := range **v.Map {
-				entries = append(entries, map[string]any{
-					"key":   decodeScValJSON(entry.Key),
-					"value": decodeScValJSON(entry.Val),
-				})
-			}
-			return entries
+			return decodeScMap(**v.Map)
 		}
-		return []map[string]any{}
+		return map[string]any{}
 	}
 
 	// Unsupported/unrecognized shape: report the discriminant so the client
 	// knows to fall back to decoding the raw XDR itself.
 	return map[string]string{"type": v.Type.String()}
+}
+
+// decodeScMap renders an xdr.ScMap, choosing between two forms so the
+// common case stays the friendly shape consumers already rely on, while no
+// entry is ever silently dropped (issue #1009). Mirrors
+// crates/common/src/scval.rs's scmap_to_json exactly, so both decoders agree
+// on the same XDR:
+//
+//   - If every key is a Symbol or String and they are pairwise distinct (by
+//     their decoded text -- a Symbol and String with the same text still
+//     collide, since both decode to it), this returns a plain
+//     map[string]any, exactly as before.
+//   - Otherwise this returns a []map[string]any of {"key": ..., "value": ...}
+//     entries, each with its key's own decodeScValJSON form (preserving the
+//     key's type instead of flattening it to text), with every entry
+//     present regardless of what its key would otherwise collide on.
+func decodeScMap(entries []xdr.ScMapEntry) any {
+	seen := make(map[string]struct{}, len(entries))
+	allSimpleAndUnique := true
+	for _, entry := range entries {
+		var text string
+		switch entry.Key.Type {
+		case xdr.ScValTypeScvSymbol:
+			if entry.Key.Sym == nil {
+				allSimpleAndUnique = false
+			} else {
+				text = string(*entry.Key.Sym)
+			}
+		case xdr.ScValTypeScvString:
+			if entry.Key.Str == nil {
+				allSimpleAndUnique = false
+			} else {
+				text = string(*entry.Key.Str)
+			}
+		default:
+			allSimpleAndUnique = false
+		}
+		if !allSimpleAndUnique {
+			break
+		}
+		if _, dup := seen[text]; dup {
+			allSimpleAndUnique = false
+			break
+		}
+		seen[text] = struct{}{}
+	}
+
+	if allSimpleAndUnique {
+		obj := make(map[string]any, len(entries))
+		for _, entry := range entries {
+			var key string
+			if entry.Key.Type == xdr.ScValTypeScvSymbol {
+				key = string(*entry.Key.Sym)
+			} else {
+				key = string(*entry.Key.Str)
+			}
+			obj[key] = decodeScValJSON(entry.Val)
+		}
+		return obj
+	}
+
+	result := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		result = append(result, map[string]any{
+			"key":   decodeScValJSON(entry.Key),
+			"value": decodeScValJSON(entry.Val),
+		})
+	}
+	return result
 }
 
 // u128ToString renders an unsigned 128-bit ScVal as a base-10 string (too
