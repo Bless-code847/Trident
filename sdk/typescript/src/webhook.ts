@@ -96,8 +96,22 @@ export async function verifySignature(
   toleranceSecs: number = DEFAULT_TOLERANCE_SECONDS,
 ): Promise<void> {
   // 1. Parse and range-check the timestamp.
-  const ts = parseInt(timestamp, 10);
-  if (!Number.isFinite(ts) || ts <= 0) {
+  //
+  // parseInt("123abc", 10) === 123 — it parses a leading numeric prefix and
+  // silently ignores trailing garbage, unlike Go's strconv.ParseInt, Python's
+  // int(), and Rust's str::parse, which all reject the whole string on a
+  // non-numeric trailing character. That let a timestamp header like
+  // "1700000000<script>" or "1700000000 " pass here while every other SDK
+  // rejected it — a real cross-SDK parity bug, not just a style
+  // inconsistency, since a receiver written against this SDK would verify a
+  // signature the other three SDKs would refuse.
+  if (!/^\d+$/.test(timestamp)) {
+    throw new WebhookVerificationError(
+      "X-Trident-Timestamp is missing or not a valid Unix second",
+    );
+  }
+  const ts = Number(timestamp);
+  if (!Number.isSafeInteger(ts) || ts <= 0) {
     throw new WebhookVerificationError(
       "X-Trident-Timestamp is missing or not a valid Unix second",
     );

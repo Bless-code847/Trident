@@ -90,6 +90,33 @@ describe("verifySignature", () => {
     ).rejects.toBeInstanceOf(WebhookVerificationError);
   });
 
+  // Issue #1015: parseInt("123abc", 10) === 123 in JS — it silently ignores
+  // trailing garbage, unlike Go/Python/Rust's strict integer parsers. A
+  // timestamp with trailing garbage must be rejected here exactly as it is
+  // on every other SDK, even though the numeric prefix alone would compute
+  // a valid signature.
+  it("rejects a timestamp with trailing non-numeric characters", async () => {
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = await computeSignature(ts, BODY, SECRET);
+    await expect(
+      verifySignature(BODY, sig, `${ts}abc`, SECRET),
+    ).rejects.toBeInstanceOf(WebhookVerificationError);
+    await expect(
+      verifySignature(BODY, sig, `${ts} `, SECRET),
+    ).rejects.toBeInstanceOf(WebhookVerificationError);
+  });
+
+  it("rejects a leading-whitespace or signed timestamp", async () => {
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = await computeSignature(ts, BODY, SECRET);
+    await expect(
+      verifySignature(BODY, sig, ` ${ts}`, SECRET),
+    ).rejects.toBeInstanceOf(WebhookVerificationError);
+    await expect(
+      verifySignature(BODY, sig, `+${ts}`, SECRET),
+    ).rejects.toBeInstanceOf(WebhookVerificationError);
+  });
+
   it("accepts the old secret during a rotation overlap", async () => {
     const old = "whsec_old";
     const newS = "whsec_new";

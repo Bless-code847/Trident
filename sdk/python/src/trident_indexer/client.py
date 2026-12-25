@@ -20,7 +20,21 @@ from .retry import (
     parse_retry_after_seconds,
     resolve_retry_config,
 )
-from .types import Network, PaginatedEvents, SorobanEvent
+from .types import (
+    BatchEventsResult,
+    ContractStatsSummary,
+    CreateWebhookResult,
+    IndexerStats,
+    Network,
+    PaginatedContractStats,
+    PaginatedEvents,
+    PaginatedWebhooks,
+    RotateWebhookSecretResult,
+    SorobanEvent,
+    WebhookDelivery,
+    WebhookReplayResult,
+    WebhookSubscription,
+)
 
 
 class _Subscription:
@@ -146,6 +160,269 @@ class TridentClient:
         data = self._get(f"/v1/events/{event_id}", retry=retry)
         return SorobanEvent.from_api(data["event"])
 
+    def iter_events(
+        self,
+        contract_id: Optional[str] = None,
+        *,
+        topic_0: Optional[str] = None,
+        topic_1: Optional[str] = None,
+        ledger_from: Optional[int] = None,
+        ledger_to: Optional[int] = None,
+        limit: int = 50,
+        event_type: Optional[str] = None,
+        retry: RetryOverride = None,
+    ):
+        """Iterate every historical event matching the filters, following the
+        server's cursor automatically across pages (parity with the Go SDK's
+        ``AllEvents`` and the Rust SDK's ``iter_events``; issue #1017).
+
+        This is a *synchronous generator* over paginated REST results, not a
+        real-time subscription -- for live events use
+        :meth:`subscribe_to_contract`.
+
+        Usage::
+
+            for event in client.iter_events(contract_id="CABC..."):
+                print(event)
+        """
+        cursor: Optional[str] = None
+        while True:
+            page = self.query_events(
+                contract_id,
+                topic_0=topic_0,
+                topic_1=topic_1,
+                ledger_from=ledger_from,
+                ledger_to=ledger_to,
+                cursor=cursor,
+                limit=limit,
+                event_type=event_type,
+                retry=retry,
+            )
+            for event in page.events:
+                yield event
+            if not page.has_more or not page.cursor:
+                return
+            cursor = page.cursor
+
+    def batch_get_events(
+        self, ids: list[str], *, retry: RetryOverride = None
+    ) -> BatchEventsResult:
+        """Fetch multiple events by id in a single request.
+
+        The 100-id limit is also enforced client-side (before any request is
+        sent) with a clear error, matching the Go SDK, rather than letting an
+        over-limit call round-trip to the server just to learn the same thing
+        from a 400.
+        """
+        if not ids:
+            return BatchEventsResult(events=[], missing=[])
+        if len(ids) > 100:
+            raise ValueError(
+                f"batch_get_events supports at most 100 ids, got {len(ids)}"
+            )
+        data = self._request(
+            "POST", "/v1/events/batch", json_body={"ids": ids}, retry=retry
+        )
+        return BatchEventsResult(
+            events=[SorobanEvent.from_api(e) for e in data.get("events", [])],
+            missing=list(data.get("missing", [])),
+        )
+
+    def get_indexer_stats(self, *, retry: RetryOverride = None) -> IndexerStats:
+        """Real-time indexer health, throughput, and data-freshness metrics."""
+        data = self._get("/v1/stats/indexer", retry=retry)
+        return IndexerStats.from_api(data)
+
+    def get_contract_stats(
+        self,
+        *,
+        from_ledger: Optional[int] = None,
+        to_ledger: Optional[int] = None,
+        network: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        retry: RetryOverride = None,
+    ) -> PaginatedContractStats:
+        """Contracts sorted by event count, with optional ledger-range filtering."""
+        params: dict[str, Any] = {}
+        if from_ledger is not None:
+            params["from_ledger"] = from_ledger
+        if to_ledger is not None:
+            params["to_ledger"] = to_ledger
+        if network:
+            params["network"] = network
+        if limit is not None:
+            params["limit"] = limit
+        if cursor:
+            params["cursor"] = cursor
+
+        data = self._get("/v1/stats/contracts", params=params, retry=retry)
+        return PaginatedContractStats(
+            contracts=[ContractStatsSummary.from_api(c) for c in data.get("contracts", [])],
+            from_ledger=data["from_ledger"],
+            to_ledger=data["to_ledger"],
+            network=data["network"],
+            generated_at=data["generated_at"],
+            cursor=data.get("next_cursor"),
+            has_more=bool(data.get("has_more", False)),
+        )
+
+    def get_health(self, *, retry: RetryOverride = None) -> dict[str, Any]:
+        """Cheap liveness check -- no dependency calls. Always ``{"status": "ok"}``
+        while the process is up."""
+        return self._get("/v1/health", retry=retry)
+
+    # ------------------------------------------------------------------
+    # Webhook subscription management (issue #1017 -- parity with Go/Rust,
+    # which gained these methods in issue #677; issue #1016 added them to
+    # the TypeScript SDK).
+    #
+    # Signature verification for INCOMING deliveries is `verify_signature` in
+    # webhook.py, deliberately separate from these -- these manage the
+    # subscription resource itself via the /v1/webhooks API.
+    # ------------------------------------------------------------------
+
+    def create_webhook(
+        self,
+        contract_id: str,
+        target_url: str,
+        *,
+        topic_0: Optional[str] = None,
+        network: Optional[str] = None,
+        retry: RetryOverride = None,
+    ) -> CreateWebhookResult:
+        """Create a webhook subscription for a contract's events.
+
+        The returned ``secret`` is shown only once -- store it to verify
+        incoming deliveries with :func:`trident_indexer.webhook.verify_signature`.
+        """
+        body: dict[str, Any] = {"contractId": contract_id, "targetUrl": target_url}
+        if topic_0:
+            body["topic0"] = topic_0
+        if network:
+            body["network"] = network
+        data = self._request("POST", "/v1/webhooks", json_body=body, retry=retry)
+        return CreateWebhookResult(
+            id=data["id"],
+            secret=data["secret"],
+            target_url=data["targetUrl"],
+            contract_id=data["contractId"],
+            network=data["network"],
+        )
+
+    def list_webhooks(
+        self,
+        *,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        retry: RetryOverride = None,
+    ) -> PaginatedWebhooks:
+        """List webhook subscriptions for the caller's API key, cursor-paginated."""
+        params: dict[str, Any] = {}
+        if limit is not None:
+            params["limit"] = limit
+        if cursor:
+            params["cursor"] = cursor
+        data = self._get("/v1/webhooks", params=params, retry=retry)
+        return PaginatedWebhooks(
+            webhooks=[WebhookSubscription.from_api(w) for w in data.get("webhooks", [])],
+            cursor=data.get("next_cursor"),
+            has_more=bool(data.get("has_more", False)),
+        )
+
+    def delete_webhook(self, webhook_id: str, *, retry: RetryOverride = None) -> None:
+        """Permanently delete a webhook subscription.
+
+        Not retried on a network error: a delete is not safe to repeat
+        blindly (a successful delete followed by a lost response would make
+        the retry fail with ``NOT_FOUND`` instead of confirming the original
+        request succeeded).
+        """
+        self._request(
+            "DELETE",
+            f"/v1/webhooks/{webhook_id}",
+            retry=retry,
+            retryable=False,
+        )
+
+    def pause_webhook(
+        self, webhook_id: str, *, retry: RetryOverride = None
+    ) -> str:
+        """Pause deliveries for a webhook subscription without deleting it.
+        Returns the new status string (``"paused"``)."""
+        data = self._request(
+            "PATCH", f"/v1/webhooks/{webhook_id}/pause", retry=retry
+        )
+        return data["status"]
+
+    def resume_webhook(
+        self, webhook_id: str, *, retry: RetryOverride = None
+    ) -> str:
+        """Resume deliveries for a previously paused webhook subscription.
+        Returns the new status string (``"resumed"``)."""
+        data = self._request(
+            "PATCH", f"/v1/webhooks/{webhook_id}/resume", retry=retry
+        )
+        return data["status"]
+
+    def rotate_webhook_secret(
+        self, webhook_id: str, *, retry: RetryOverride = None
+    ) -> RotateWebhookSecretResult:
+        """Rotate a webhook subscription's signing secret.
+
+        The previous secret remains valid for the overlap window described
+        by :func:`trident_indexer.webhook.verify_signature`'s multi-token
+        header handling -- update your receiver to the new ``secret`` before
+        the old one is fully retired.
+        """
+        data = self._request(
+            "POST", f"/v1/webhooks/{webhook_id}/rotate-secret", retry=retry
+        )
+        return RotateWebhookSecretResult(
+            id=data["id"],
+            secret=data["secret"],
+            previous_secret=data["previousSecret"],
+        )
+
+    # ------------------------------------------------------------------
+    # Webhook deliveries and dead letters (issue #1018 -- no SDK could read
+    # delivery history or replay a dead letter before this).
+    # ------------------------------------------------------------------
+
+    def get_webhook_deliveries(
+        self, webhook_id: str, *, retry: RetryOverride = None
+    ) -> list[WebhookDelivery]:
+        """The 100 most recent delivery attempts for a subscription, newest
+        first. The server returns JSON ``null`` (not an empty array) when
+        there are none -- normalized here to an empty list."""
+        data = self._get(f"/v1/webhooks/{webhook_id}/deliveries", retry=retry)
+        return [WebhookDelivery.from_api(d) for d in (data or [])]
+
+    def list_webhook_dead_letters(
+        self, webhook_id: str, *, retry: RetryOverride = None
+    ) -> list[WebhookDelivery]:
+        """Deliveries that exhausted their retries, up to 200, newest first."""
+        data = self._get(f"/v1/webhooks/{webhook_id}/dead-letters", retry=retry)
+        return [WebhookDelivery.from_api(d) for d in (data or [])]
+
+    def replay_webhook_dead_letter(
+        self, webhook_id: str, delivery_id: str, *, retry: RetryOverride = None
+    ) -> WebhookReplayResult:
+        """Re-attempt one dead-lettered delivery and return the outcome.
+
+        Not retried on a network error for the same reason as
+        :meth:`delete_webhook`: a lost response after a successful replay
+        must not be blindly retried into a second live attempt against the
+        target URL.
+        """
+        data = self._request(
+            "POST",
+            f"/v1/webhooks/{webhook_id}/dead-letters/{delivery_id}/replay",
+            retry=retry,
+            retryable=False,
+        )
+        return WebhookReplayResult.from_api(data)
+
     def subscribe_to_contract(
         self,
         contract_id: str,
@@ -238,4 +515,70 @@ class TridentClient:
                 raise TridentApiError.from_response(
                     resp.status_code, resp.text, attempts=attempt
                 )
+            return resp.json()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[dict[str, Any]] = None,
+        json_body: Optional[dict[str, Any]] = None,
+        retry: RetryOverride = None,
+        retryable: bool = True,
+    ) -> Any:
+        """General request helper for non-GET methods (and GET with a body-less
+        shape reused by batch_get_events's POST).
+
+        retryable=False disables retrying on a network error or a retryable
+        status for a request that is not safe to repeat blindly (DELETE,
+        dead-letter replay) -- matching ``_get``'s retry semantics otherwise.
+        A 204 No Content response (e.g. delete_webhook) returns ``None``.
+        """
+        retry_cfg = resolve_retry_config(retry, self._retry) if retryable else None
+        max_attempts = retry_cfg.max_attempts if retry_cfg else 1
+        url = self._api_url + path
+        total_waited = 0.0
+        attempt = 0
+
+        while True:
+            attempt += 1
+            try:
+                resp = self._session.request(
+                    method, url, params=params, json=json_body, timeout=30
+                )
+            except requests.RequestException as exc:
+                if retry_cfg and attempt < max_attempts:
+                    wait = compute_backoff_seconds(attempt, retry_cfg)
+                    if total_waited + wait <= retry_cfg.max_total_wait:
+                        total_waited += wait
+                        time.sleep(wait)
+                        continue
+                code = "RETRY_EXHAUSTED" if attempt > 1 else "INTERNAL"
+                raise TridentApiError(
+                    0, code, f"Network error: {exc}", attempts=attempt
+                ) from exc
+
+            if not resp.ok:
+                if (
+                    retry_cfg
+                    and is_retryable_status(resp.status_code)
+                    and attempt < max_attempts
+                ):
+                    retry_after = parse_retry_after_seconds(
+                        resp.headers.get("Retry-After")
+                    )
+                    wait = (
+                        retry_after
+                        if retry_after is not None
+                        else compute_backoff_seconds(attempt, retry_cfg)
+                    )
+                    if total_waited + wait <= retry_cfg.max_total_wait:
+                        total_waited += wait
+                        time.sleep(wait)
+                        continue
+                raise TridentApiError.from_response(
+                    resp.status_code, resp.text, attempts=attempt
+                )
+            if resp.status_code == 204 or not resp.content:
+                return None
             return resp.json()
