@@ -93,6 +93,42 @@ at most. If the key lookup fails for infrastructure reasons the API returns
 
 ---
 
+## Origin-restricted keys (database-backed keys)
+
+`POST /v1/api-keys` and `PATCH /v1/api-keys/{id}` accept an optional
+`allowed_origins` array (issue #1023), e.g.:
+
+```json
+{ "allowed_origins": ["https://app.example.com", "https://*.example.com"] }
+```
+
+- Each entry is a full origin (`scheme://host[:port]`). The host may start
+  with `*.` to allow any direct subdomain — `*.example.com` matches
+  `api.example.com` but not `example.com` itself.
+- An empty or omitted `allowed_origins` means the key is unrestricted (the
+  default, and the only behavior before this feature existed).
+- Once set, a request authenticated with that key must carry an `Origin`
+  header matching one of the entries exactly (scheme and port included). A
+  restricted key with a missing or non-matching `Origin` is rejected with
+  `403` and error code `FORBIDDEN`.
+- Enforced on REST, SSE (`/v1/events/stream` is just another `/v1/*` path)
+  and the raw WebSocket upgrade (`/ws`), all of which share the
+  `NewDBAuth` middleware. **Not enforced on `/graphql`**: that transport
+  authenticates a key deep inside the WebSocket `connection_init` message
+  handling, with no browser `Origin` header available at that point — a
+  restricted key is therefore still usable from GraphQL regardless of
+  origin. See [Threat Model](threat-model.md) for why this is a
+  reuse-limiting control, not authentication, and is not a substitute for
+  key secrecy.
+- `PATCH` with `"allowed_origins": []` clears an existing restriction;
+  omitting the field leaves it unchanged. A PATCH that changes it evicts the
+  key's cached auth entry immediately, same as an `expires_at` change.
+- `POST /v1/api-keys/{id}/rotate` carries the original key's
+  `allowed_origins` over to the replacement key unchanged; there's no way to
+  vary it from that endpoint.
+
+---
+
 ## Phase 1 vs Phase 2 Architecture
 
 - **Phase 1 (Environment Variables)**: Static single or multi-key authentication via `API_KEY` / `API_KEY_HASHES` environment variables. Ideal for standalone or single-tenant deployments.

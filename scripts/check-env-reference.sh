@@ -3,11 +3,13 @@
 # variable that isn't documented in docs/ENVIRONMENT.md (issue #312).
 #
 # This is a grep-based check, not a compiler plugin: it scans for
-# std::env::var("X") / env::var("X") in Rust and os.Getenv("X") in Go, then
-# checks each hit appears (as a whole word, wrapped in backticks) in
-# docs/ENVIRONMENT.md. False positives are possible on ALL_CAPS string
-# literals that aren't actually env var names — those are allow-listed
-# below, not silently skipped.
+# std::env::var("X") / env::var_os("X") in Rust; os.Getenv("X"),
+# os.LookupEnv("X") and this codebase's envInt/envInt32/envIntBounded/
+# envDurationMS("X", ...) helpers in Go; and import.meta.env.X /
+# process.env.X in the explorer frontend. It then checks each hit appears
+# (as a whole word, wrapped in backticks) in docs/ENVIRONMENT.md. False
+# positives are possible on ALL_CAPS string literals that aren't actually
+# env var names — those are allow-listed below, not silently skipped.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -22,6 +24,8 @@ ALLOWLIST=(
   TEST_POOL_UNSET
   TEST_POOL_VALID
   TEST_POOL_BAD
+  # Vite's own built-in boolean, not an app-defined env var (issue #1026).
+  PROD
 )
 
 is_allowlisted() {
@@ -38,17 +42,29 @@ is_allowlisted() {
 # cover — real vars read by non-test code are always also referenced from a
 # collect_required/envInt/etc call reachable from main, which this still catches).
 mapfile -t rust_vars < <(
-  grep -rhoE '(std::)?env::var\("[A-Z][A-Z0-9_]*"\)' \
+  grep -rhoE '(std::)?env::var(_os)?\("[A-Z][A-Z0-9_]*"\)' \
     crates/indexer/src crates/backfill/src crates/api/src crates/common/src 2>/dev/null \
     | grep -oE '"[A-Z][A-Z0-9_]*"' | tr -d '"' | sort -u
 )
 
+# Direct os.Getenv/os.LookupEnv calls, plus this codebase's envInt/envInt32/
+# envIntBounded/envDurationMS helpers (all take the var name as their first,
+# quoted argument) — a var read only through one of these helpers (e.g.
+# MAX_REQUEST_BODY_BYTES via envInt) was previously invisible to this script.
 mapfile -t go_vars < <(
-  grep -rhoE 'os\.Getenv\("[A-Z][A-Z0-9_]*"\)' services/api 2>/dev/null \
+  grep -rhoE '(os\.Getenv|os\.LookupEnv|envInt32?|envIntBounded|envDurationMS)\("[A-Z][A-Z0-9_]*"' \
+    --include='*.go' --exclude='*_test.go' services/api 2>/dev/null \
     | grep -oE '"[A-Z][A-Z0-9_]*"' | tr -d '"' | sort -u
 )
 
-all_vars=("${rust_vars[@]}" "${go_vars[@]}")
+# explorer: Vite (import.meta.env.X) and any process.env.X reads.
+mapfile -t explorer_vars < <(
+  grep -rhoE '(import\.meta\.env|process\.env)\.[A-Z][A-Z0-9_]*' \
+    explorer/src 2>/dev/null \
+    | grep -oE '[A-Z][A-Z0-9_]*$' | sort -u
+)
+
+all_vars=("${rust_vars[@]}" "${go_vars[@]}" "${explorer_vars[@]}")
 
 missing=()
 for var in "${all_vars[@]}"; do
