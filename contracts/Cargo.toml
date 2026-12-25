@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["counter", "escrow", "nft", "token"]
+members = ["counter", "escrow", "nft", "shapes", "token"]
 
 # counter/escrow/nft inherit soroban-sdk from here via `workspace = true`.
 # The block was missing, so those three could not load as workspace members

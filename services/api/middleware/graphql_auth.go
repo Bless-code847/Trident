@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -54,9 +55,15 @@ func GraphQLDBAuth(cfg DBAuthConfig) func(ctx context.Context, key string) (stri
 
 		dbHash := sha256KeyHash(key)
 
-		// Redis cache first, in the same "<uuid>:<network>" format NewDBAuth
+		// Redis cache first, in the same JSON cachedAuth format NewDBAuth
 		// writes, so the two transports share cache entries instead of each
-		// warming its own.
+		// warming its own. allowed_origins rides along in that value but is
+		// not enforced here: the GraphQL transport authenticates a key at
+		// connection_init, deep inside the WebSocket frame loop, with no
+		// browser Origin header threaded that far — origin restriction
+		// (issue #1023) is enforced only on REST/WS/SSE via NewDBAuth. A
+		// restricted key therefore remains usable from GraphQL regardless of
+		// origin; see docs/threat-model.md.
 		if cfg.Redis != nil {
 			if cached, err := cfg.Redis.Get(ctx, authRedisCacheKey(dbHash)).Result(); err == nil {
 				id, network := splitCachedAuth(cached)
@@ -71,14 +78,16 @@ func GraphQLDBAuth(cfg DBAuthConfig) func(ctx context.Context, key string) (stri
 			return "", "", false
 		}
 
-		id, network, expiresAt, err := lookupAPIKey(ctx, cfg.DB, dbHash)
+		id, network, expiresAt, allowedOrigins, err := lookupAPIKey(ctx, cfg.DB, dbHash)
 		if err != nil {
 			recordLookupFailure(err)
 			return "", "", false
 		}
 
 		if cfg.Redis != nil {
-			cfg.Redis.Set(ctx, authRedisCacheKey(dbHash), id+":"+network, authCacheTTLFor(expiresAt))
+			if encoded, err := json.Marshal(cachedAuth{ID: id, Network: network, AllowedOrigins: allowedOrigins}); err == nil {
+				cfg.Redis.Set(ctx, authRedisCacheKey(dbHash), encoded, authCacheTTLFor(expiresAt))
+			}
 		}
 		if network == "" {
 			network = "testnet"
@@ -87,14 +96,14 @@ func GraphQLDBAuth(cfg DBAuthConfig) func(ctx context.Context, key string) (stri
 	}
 }
 
-// splitCachedAuth parses NewDBAuth's "<uuid>:<network>" cache value.
+// splitCachedAuth parses NewDBAuth's JSON cachedAuth cache value, returning
+// just the id and network GraphQL needs.
 func splitCachedAuth(cached string) (id, network string) {
-	for i := 0; i < len(cached); i++ {
-		if cached[i] == ':' {
-			return cached[:i], cached[i+1:]
-		}
+	var auth cachedAuth
+	if err := json.Unmarshal([]byte(cached), &auth); err != nil {
+		return "", ""
 	}
-	return cached, ""
+	return auth.ID, auth.Network
 }
 
 // GraphQLRateLimiter returns a per-operation limiter for the GraphQL

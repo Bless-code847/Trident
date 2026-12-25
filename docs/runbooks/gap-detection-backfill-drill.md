@@ -81,3 +81,46 @@ Run the complete end-to-end drill script:
 chmod +x scripts/gap-backfill-drill.sh
 ./scripts/gap-backfill-drill.sh
 ```
+
+---
+
+## 6. Admin API (issue #1024)
+
+Before this, enqueuing or inspecting a backfill job meant running SQL by
+hand against `backfill_jobs` in production. `GET`/`POST
+/v1/admin/backfill-jobs` and `POST /v1/admin/backfill-jobs/{id}/retry`
+(documented in `api/openapi.yaml`, gated by the same `X-Admin-Key` as the
+other `/v1/admin/*` routes) cover the same operations over HTTP:
+
+```bash
+# List pending/running jobs for mainnet
+curl -H "X-Admin-Key: $ADMIN_API_KEY" \
+  "https://api.example.com/v1/admin/backfill-jobs?status=pending&network=mainnet"
+
+# Enqueue a range by hand (e.g. after registering a contract with a
+# historical index_from, issue #727) — Idempotency-Key is honored the same
+# way as POST /v1/api-keys and POST /v1/webhooks.
+curl -X POST -H "X-Admin-Key: $ADMIN_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"fromLedger": 125000, "toLedger": 126000, "network": "mainnet", "reason": "contract registered with a historical start"}' \
+  "https://api.example.com/v1/admin/backfill-jobs"
+
+# Retry a failed job, or a running job whose claim is stale (older than
+# the worker lease window, currently 30 minutes)
+curl -X POST -H "X-Admin-Key: $ADMIN_API_KEY" \
+  "https://api.example.com/v1/admin/backfill-jobs/<job-id>/retry"
+```
+
+A request enqueuing a range is rejected (not merged) with 409 if it
+overlaps an existing `pending`/`running` job for the same network, is
+rejected with 400 if `toLedger` is above `ledger_metadata`'s indexed tip or
+the span exceeds the configured maximum, and every action still goes
+through the standard audit-log middleware like every other request to this
+API — there is no separate audit mechanism to configure.
+
+This API does not check the requested range against an RPC retention
+floor (a "historical source configured" case the issue describes): this
+codebase has no existing concept of a configured historical RPC source
+distinct from `STELLAR_RPC_URL`/`STELLAR_RPC_URLS`, so that check is a
+known gap, not an oversight.
