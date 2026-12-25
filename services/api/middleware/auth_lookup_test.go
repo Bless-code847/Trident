@@ -19,8 +19,9 @@ import (
 // scriptedKeyDB answers the api_keys lookup with a fixed id/network/expiry or
 // a fixed error.
 type scriptedKeyDB struct {
-	err       error
-	expiresAt *time.Time
+	err            error
+	expiresAt      *time.Time
+	allowedOrigins []string
 }
 
 func (d *scriptedKeyDB) QueryRow(_ context.Context, _ string, _ ...any) pgx.Row {
@@ -38,15 +39,25 @@ func (r scriptedKeyRow) Scan(dest ...any) error {
 	if len(dest) > 2 {
 		*dest[2].(**time.Time) = r.d.expiresAt
 	}
+	if len(dest) > 3 {
+		*dest[3].(*[]string) = r.d.allowedOrigins
+	}
 	return nil
 }
 
 func serveAuth(cfg DBAuthConfig) *httptest.ResponseRecorder {
+	return serveAuthWithOrigin(cfg, "")
+}
+
+func serveAuthWithOrigin(cfg DBAuthConfig, origin string) *httptest.ResponseRecorder {
 	h := NewDBAuth(cfg)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/v1/events", nil)
 	req.Header.Set("X-API-Key", "some-key")
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
@@ -163,5 +174,104 @@ func TestGraphQLDBAuth_ExpiredKeyRejected(t *testing.T) {
 	authFn := GraphQLDBAuth(DBAuthConfig{DB: &scriptedKeyDB{expiresAt: &past}})
 	if _, _, ok := authFn(context.Background(), "some-key"); ok {
 		t.Fatal("expired key authenticated on GraphQL")
+	}
+}
+
+// Issue #1023: a key with allowed_origins set only authenticates a request
+// whose Origin header matches one of those entries.
+func TestNewDBAuth_OriginRestriction(t *testing.T) {
+	db := &scriptedKeyDB{allowedOrigins: []string{"https://app.example.com", "https://*.example.com"}}
+
+	cases := []struct {
+		name   string
+		origin string
+		want   int
+	}{
+		{"exact match allowed", "https://app.example.com", http.StatusOK},
+		{"wildcard subdomain allowed", "https://api.example.com", http.StatusOK},
+		{"bare wildcard domain rejected", "https://example.com", http.StatusForbidden},
+		{"non-matching origin rejected", "https://evil.com", http.StatusForbidden},
+		{"missing origin rejected", "", http.StatusForbidden},
+		{"wrong scheme rejected", "http://app.example.com", http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := serveAuthWithOrigin(DBAuthConfig{DB: db}, tc.origin)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			}
+			if tc.want == http.StatusForbidden {
+				if got := errCode(t, rec); got != "FORBIDDEN" {
+					t.Errorf("error code = %q, want FORBIDDEN", got)
+				}
+			}
+		})
+	}
+}
+
+// An unrestricted key (no allowed_origins) must keep working with or
+// without an Origin header — this is the default, pre-#1023 behavior.
+func TestNewDBAuth_UnrestrictedKeyIgnoresOrigin(t *testing.T) {
+	db := &scriptedKeyDB{}
+	if rec := serveAuthWithOrigin(DBAuthConfig{DB: db}, ""); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 with no Origin", rec.Code)
+	}
+	if rec := serveAuthWithOrigin(DBAuthConfig{DB: db}, "https://anything.example"); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 with an arbitrary Origin", rec.Code)
+	}
+}
+
+// The Redis-cache-hit path must enforce the same restriction as the DB
+// lookup path, since a restricted key's allowed_origins rides along in the
+// cached value too.
+func TestNewDBAuth_OriginRestrictionEnforcedFromCache(t *testing.T) {
+	srv := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+
+	db := &scriptedKeyDB{allowedOrigins: []string{"https://app.example.com"}}
+	cfg := DBAuthConfig{DB: db, Redis: rdb}
+
+	// First request populates the cache via the DB path.
+	if rec := serveAuthWithOrigin(cfg, "https://app.example.com"); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 on first (DB) request", rec.Code)
+	}
+
+	// Second request must hit the cache (not scriptedKeyDB, which would
+	// panic on the connection_init-less Scan here if re-invoked incorrectly)
+	// and still enforce the restriction.
+	if rec := serveAuthWithOrigin(cfg, "https://evil.com"); rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403 on cached request with wrong origin", rec.Code)
+	}
+	if rec := serveAuthWithOrigin(cfg, "https://app.example.com"); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 on cached request with matching origin", rec.Code)
+	}
+}
+
+func TestOriginAllowed(t *testing.T) {
+	cases := []struct {
+		name     string
+		allowed  []string
+		origin   string
+		wantPass bool
+	}{
+		{"empty allowlist permits anything", nil, "", true},
+		{"empty allowlist permits a set origin", nil, "https://x.com", true},
+		{"exact match", []string{"https://a.com"}, "https://a.com", true},
+		{"case-sensitive host mismatch", []string{"https://a.com"}, "https://A.com", false},
+		{"port mismatch", []string{"https://a.com:8080"}, "https://a.com", false},
+		{"scheme mismatch", []string{"https://a.com"}, "http://a.com", false},
+		{"wildcard subdomain match", []string{"https://*.a.com"}, "https://sub.a.com", true},
+		{"wildcard does not match bare domain", []string{"https://*.a.com"}, "https://a.com", false},
+		{"wildcard does not match unrelated suffix", []string{"https://*.a.com"}, "https://evila.com", false},
+		{"restricted key rejects missing origin", []string{"https://a.com"}, "", false},
+		{"multiple entries, second matches", []string{"https://a.com", "https://b.com"}, "https://b.com", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := originAllowed(tc.allowed, tc.origin); got != tc.wantPass {
+				t.Errorf("originAllowed(%v, %q) = %v, want %v", tc.allowed, tc.origin, got, tc.wantPass)
+			}
+		})
 	}
 }

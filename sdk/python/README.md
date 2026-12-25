@@ -31,6 +31,45 @@ handle = client.subscribe_to_contract("CABC...", on_event=lambda e: print(e))
 handle.close()
 ```
 
+## Batch get, stats, health, webhooks (parity with Go/Rust)
+
+```python
+# Iterate every historical event matching a filter, following pagination
+# automatically. Note: this is a *sync generator over paginated REST
+# results*, distinct from AsyncTridentClient.iter_events (an async
+# generator over a real-time WebSocket subscription) -- same name, two
+# different things, matching Go's AllEvents / Rust's iter_events for this
+# (sync, REST) client specifically.
+for event in client.iter_events(contract_id="CABC..."):
+    print(event.id)
+
+# Fetch multiple events by id in one request (100-id limit, enforced client-side)
+result = client.batch_get_events(["id1", "id2", "id3"])
+print(result.events, result.missing)
+
+# Indexer and contract stats, liveness
+stats = client.get_indexer_stats()
+contract_stats = client.get_contract_stats(from_ledger=100, to_ledger=200)
+health = client.get_health()  # {"status": "ok"}
+
+# Webhook subscription management
+created = client.create_webhook("CABC...", "https://example.com/hook", topic_0="transfer")
+print(created.secret)  # shown only once -- store it
+
+page = client.list_webhooks(limit=50)
+client.pause_webhook(created.id)
+client.resume_webhook(created.id)
+rotated = client.rotate_webhook_secret(created.id)
+client.delete_webhook(created.id)
+
+# Webhook delivery history and dead letters
+deliveries = client.get_webhook_deliveries(created.id)
+dead_letters = client.list_webhook_dead_letters(created.id)
+if dead_letters:
+    replay = client.replay_webhook_dead_letter(created.id, str(dead_letters[0].id))
+    print(replay.success, replay.status)
+```
+
 ## Async usage
 
 ```python

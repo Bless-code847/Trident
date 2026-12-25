@@ -190,6 +190,114 @@ subscribeToContract(params: SubscribeToContractParams): Subscription
 
 ---
 
+### `client.batchGetEvents(ids, options?)`
+
+Fetch up to 100 events by id in a single request instead of one call per id.
+
+```typescript
+const { events, missing } = await client.batchGetEvents([
+  "a1b2c3d4-0000-0000-0000-000000000001",
+  "a1b2c3d4-0000-0000-0000-000000000002",
+]);
+// missing: ids that are valid UUIDs but weren't found — not an error.
+```
+
+**Signature:** `batchGetEvents(ids: string[], options?: RequestOptions): Promise<BatchGetEventsResult>`
+
+Throws `TridentError` with `code: "INVALID_ARGUMENT"` if `ids.length > 100` — checked client-side before any request is sent.
+
+---
+
+### `client.getIndexerStats(options?)`
+
+Real-time indexer health, throughput, and data-freshness metrics.
+
+```typescript
+const stats = await client.getIndexerStats();
+console.log(stats.status, stats.lagLedgers, stats.lagSecondsEstimated);
+```
+
+**Signature:** `getIndexerStats(options?: RequestOptions): Promise<IndexerStats>`
+
+---
+
+### `client.getContractStats(params?, options?)`
+
+Contracts sorted by event count, optionally filtered by ledger range, cursor-paginated.
+
+```typescript
+const { contracts, hasMore, cursor } = await client.getContractStats({
+  network: "testnet",
+  limit: 25,
+});
+```
+
+**Signature:** `getContractStats(params?: GetContractStatsParams, options?: RequestOptions): Promise<PaginatedContractStats>`
+
+---
+
+### `client.getHealth(options?)`
+
+Cheap liveness check — always `{ status: "ok" }` while the process is up, with no dependency calls.
+
+```typescript
+const { status } = await client.getHealth();
+```
+
+**Signature:** `getHealth(options?: RequestOptions): Promise<LivenessResponse>`
+
+---
+
+### Webhook management
+
+Manage webhook subscriptions. For verifying signatures on *incoming* webhook deliveries, see `verifySignature` exported from `src/webhook.ts` (used by your receiving server, not this client) — these methods manage the subscription resource itself.
+
+```typescript
+// Create — the secret is shown only once, store it to verify deliveries.
+const webhook = await client.createWebhook({
+  contractId: "CABC...",
+  targetUrl: "https://example.com/webhooks/trident",
+  topic0: "transfer", // optional
+});
+console.log(webhook.secret); // whsec_...
+
+// List, paginated manually ...
+const page = await client.listWebhooks({ limit: 20 });
+
+// ... or iterate every page automatically:
+for await (const webhook of client.listAllWebhooks()) {
+  console.log(webhook.id, webhook.contractId);
+}
+
+// Pause / resume deliveries without deleting the subscription.
+await client.pauseWebhook(webhook.id);
+await client.resumeWebhook(webhook.id);
+
+// Rotate the signing secret. The previous secret stays valid during the
+// overlap window described in src/webhook.ts's verifySignature docs.
+const rotated = await client.rotateWebhookSecret(webhook.id);
+console.log(rotated.secret, rotated.previousSecret);
+
+// Delete permanently.
+await client.deleteWebhook(webhook.id);
+```
+
+**Signatures**
+
+```typescript
+createWebhook(params: CreateWebhookParams, options?: RequestOptions): Promise<CreateWebhookResponse>
+listWebhooks(params?: ListWebhooksParams, options?: RequestOptions): Promise<ListWebhooksResponse>
+listAllWebhooks(params?: Omit<ListWebhooksParams, "cursor">, options?: RequestOptions): AsyncIterable<WebhookSubscription>
+deleteWebhook(id: string, options?: RequestOptions): Promise<void>
+pauseWebhook(id: string, options?: RequestOptions): Promise<WebhookStatusResponse>
+resumeWebhook(id: string, options?: RequestOptions): Promise<WebhookStatusResponse>
+rotateWebhookSecret(id: string, options?: RequestOptions): Promise<RotateWebhookSecretResponse>
+```
+
+**Idempotency:** `createWebhook` and `rotateWebhookSecret` always send an `Idempotency-Key` header — auto-generated per call when `options.idempotencyKey` is omitted — and are safely retried on a network error as a result. `deleteWebhook`, `pauseWebhook`, and `resumeWebhook` don't support one and are never retried on a network error, since a lost response after a successful mutation would otherwise make the retry fail in a confusing way (e.g. a second `deleteWebhook` getting `NOT_FOUND`) rather than reflecting that the original request may have already succeeded.
+
+---
+
 ## Error Handling
 
 All methods throw `TridentError` on failure. Branch on `error.code` to handle specific cases:

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -70,21 +71,95 @@ type apiKeyQuerier interface {
 // (REST, WebSocket, GraphQL). It returns pgx.ErrNoRows for an unknown or
 // revoked key, errAPIKeyExpired for an expired one, and any other error
 // unchanged so callers can treat it as an infrastructure failure.
-func lookupAPIKey(ctx context.Context, db apiKeyQuerier, hash string) (id, network string, expiresAt *time.Time, err error) {
+func lookupAPIKey(ctx context.Context, db apiKeyQuerier, hash string) (id, network string, expiresAt *time.Time, allowedOrigins []string, err error) {
 	dbCtx, cancel := context.WithTimeout(ctx, authDBQueryTimeout)
 	defer cancel()
 
 	err = db.QueryRow(dbCtx,
-		`SELECT id, network, expires_at FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL`,
+		`SELECT id, network, expires_at, allowed_origins FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL`,
 		hash,
-	).Scan(&id, &network, &expiresAt)
+	).Scan(&id, &network, &expiresAt, &allowedOrigins)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", nil, nil, err
 	}
 	if expiresAt != nil && !time.Now().Before(*expiresAt) {
-		return "", "", nil, errAPIKeyExpired
+		return "", "", nil, nil, errAPIKeyExpired
 	}
-	return id, network, expiresAt, nil
+	return id, network, expiresAt, allowedOrigins, nil
+}
+
+// originAllowed reports whether origin (an Origin header value, e.g.
+// "https://app.example.com") satisfies allowedOrigins (issue #1023). A nil
+// or empty allowedOrigins means the key is unrestricted — every origin
+// (including none, for non-browser clients) is allowed. Once set, a missing
+// Origin header is rejected: a restricted key is one meant to be used from a
+// specific browser context, and a request with no Origin can't prove that.
+//
+// Each entry is a full origin ("scheme://host[:port]"); the host part may
+// start with "*." to allow any direct subdomain (not the bare domain
+// itself). This is a reuse-limiting control, not authentication: a
+// non-browser client can set an arbitrary Origin header, so it stops a
+// casually copied browser key from working elsewhere, but it does not stop a
+// deliberate forger — see docs/threat-model.md.
+func originAllowed(allowedOrigins []string, origin string) bool {
+	if len(allowedOrigins) == 0 {
+		return true
+	}
+	if origin == "" {
+		return false
+	}
+	for _, allowed := range allowedOrigins {
+		if originMatchesPattern(allowed, origin) {
+			return true
+		}
+	}
+	return false
+}
+
+// originMatchesPattern matches a single allowed-origins entry against a
+// request's Origin header. Scheme and port must match exactly; the host
+// either matches exactly, or, when pattern's host starts with "*.", origin's
+// host must be a strict subdomain of the rest (longer than the suffix, so
+// "*.example.com" matches "api.example.com" but not "example.com" itself).
+func originMatchesPattern(pattern, origin string) bool {
+	pScheme, pHost, pPort, pOK := splitOrigin(pattern)
+	oScheme, oHost, oPort, oOK := splitOrigin(origin)
+	if !pOK || !oOK || pScheme != oScheme || pPort != oPort {
+		return false
+	}
+	if suffix, ok := strings.CutPrefix(pHost, "*."); ok {
+		dottedSuffix := "." + suffix
+		return len(oHost) > len(dottedSuffix) && strings.HasSuffix(oHost, dottedSuffix)
+	}
+	return pHost == oHost
+}
+
+// splitOrigin parses "scheme://host[:port]" into its parts. port is "" when
+// absent (the common case: browsers omit the default port from Origin).
+func splitOrigin(s string) (scheme, host, port string, ok bool) {
+	scheme, rest, found := strings.Cut(s, "://")
+	if !found || scheme == "" || rest == "" {
+		return "", "", "", false
+	}
+	if h, p, hasPort := strings.Cut(rest, ":"); hasPort {
+		host, port = h, p
+	} else {
+		host = rest
+	}
+	if host == "" {
+		return "", "", "", false
+	}
+	return scheme, host, port, true
+}
+
+// cachedAuth is the JSON value stored in Redis for a resolved API key
+// (issue #1023). It replaced a plain "<uuid>:<network>" string once
+// allowed_origins needed to ride along: origins themselves contain "://",
+// so naive colon-splitting could no longer round-trip safely.
+type cachedAuth struct {
+	ID             string   `json:"id"`
+	Network        string   `json:"network"`
+	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 }
 
 // authCacheTTLFor caps the auth cache TTL at the time remaining until the
@@ -266,30 +341,37 @@ func NewDBAuth(cfg DBAuthConfig) func(http.Handler) http.Handler {
 
 			// ── 1. Redis cache ──────────────────────────────────────────────
 			dbHash := sha256KeyHash(key)
+			origin := r.Header.Get("Origin")
 			if cfg.Redis != nil {
 				if cached, err := cfg.Redis.Get(r.Context(), authRedisCacheKey(dbHash)).Result(); err == nil {
-					// Cached value format: "<uuid>:<network>"
-					parts := strings.SplitN(cached, ":", 2)
-					network := ""
-					if len(parts) == 2 {
-						network = parts[1]
+					var auth cachedAuth
+					if err := json.Unmarshal([]byte(cached), &auth); err == nil {
+						if !originAllowed(auth.AllowedOrigins, origin) {
+							httputil.WriteErrorCtx(r.Context(), w, http.StatusForbidden, httputil.FORBIDDEN, "origin not allowed for this API key")
+							return
+						}
+						trackUsage(cfg.UsageTrack, auth.ID)
+						ctx := withAuthenticatedKey(r.Context(), auth.ID, auth.Network)
+						next.ServeHTTP(w, r.WithContext(ctx))
+						return
 					}
-					trackUsage(cfg.UsageTrack, parts[0])
-					ctx := withAuthenticatedKey(r.Context(), parts[0], network)
-					next.ServeHTTP(w, r.WithContext(ctx))
-					return
 				}
 			}
 
 			// ── 2. Database lookup ──────────────────────────────────────────
 			dbUnavailable := false
 			if cfg.DB != nil {
-				id, network, expiresAt, err := lookupAPIKey(r.Context(), cfg.DB, dbHash)
+				id, network, expiresAt, allowedOrigins, err := lookupAPIKey(r.Context(), cfg.DB, dbHash)
 				if err == nil {
 					// Populate Redis cache so the next request is O(1).
 					if cfg.Redis != nil {
-						cfg.Redis.Set(r.Context(), authRedisCacheKey(dbHash),
-							id+":"+network, authCacheTTLFor(expiresAt))
+						if encoded, err := json.Marshal(cachedAuth{ID: id, Network: network, AllowedOrigins: allowedOrigins}); err == nil {
+							cfg.Redis.Set(r.Context(), authRedisCacheKey(dbHash), encoded, authCacheTTLFor(expiresAt))
+						}
+					}
+					if !originAllowed(allowedOrigins, origin) {
+						httputil.WriteErrorCtx(r.Context(), w, http.StatusForbidden, httputil.FORBIDDEN, "origin not allowed for this API key")
+						return
 					}
 					trackUsage(cfg.UsageTrack, id)
 					ctx := withAuthenticatedKey(r.Context(), id, network)

@@ -8,7 +8,21 @@ from .client import TridentClient
 from .async_client import AsyncTridentClient
 from .errors import TridentApiError
 from .retry import DEFAULT_RETRY_CONFIG, RetryConfig
-from .types import SorobanEvent, PaginatedEvents, Network
+from .types import (
+    BatchEventsResult,
+    ContractStatsSummary,
+    CreateWebhookResult,
+    IndexerStats,
+    Network,
+    PaginatedContractStats,
+    PaginatedEvents,
+    PaginatedWebhooks,
+    RotateWebhookSecretResult,
+    SorobanEvent,
+    WebhookDelivery,
+    WebhookReplayResult,
+    WebhookSubscription,
+)
 from .openapi_models_gen import OpenAPIModels, SorobanEvent as OpenAPISorobanEvent, EventListResponse, LivenessResponse, ReadyResponse, ReadyChecks, IndexerStatsResponse, ContractStats, ContractStatsResponse, ErrorResponse
 from .webhook import (
     DEFAULT_TOLERANCE_SECONDS,
@@ -45,5 +59,15 @@ __all__ = [
     "ErrorResponse",
     "RetryConfig",
     "DEFAULT_RETRY_CONFIG",
+    "BatchEventsResult",
+    "IndexerStats",
+    "ContractStatsSummary",
+    "PaginatedContractStats",
+    "WebhookSubscription",
+    "CreateWebhookResult",
+    "PaginatedWebhooks",
+    "RotateWebhookSecretResult",
+    "WebhookDelivery",
+    "WebhookReplayResult",
     "__version__",
 ]

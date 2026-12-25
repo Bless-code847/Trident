@@ -7,6 +7,20 @@ description: "Version history and release notes for Trident API, SDK, and Indexe
 
 ### Changed
 
+- **64-bit integers (`ScvI64` / `ScvU64`) in event `data`/`topics` are now always JSON strings** (breaking change to `GET /v1/events`, `GET /v1/events/{id}`, `POST /v1/events/batch`, `GET /v1/events/stream`, and the `/ws` and GraphQL event streams).
+
+  Previously, `ScvU64`/`ScvI64` values were encoded as a JSON number, which silently loses precision in JavaScript consumers once the value exceeds `Number.MAX_SAFE_INTEGER` (2^53 - 1) — and, separately, `ScvU128`/`ScvI128` used an inconsistent threshold (fits in `u64`/`i64` → number, else → string) that corrupted every value between `2^53` and `2^64`. Both are now **always** decimal strings, matching the existing treatment of `ScvI256`/`ScvU256`/`ScvTimepoint`/`ScvDuration`. See [`docs/soroban-event-model.md`](../soroban-event-model.md#big-integer-encoding) and [`docs/API_STABILITY.md`](../API_STABILITY.md#12-documented-exception-64-bit-integer-encoding-in-event-bodies).
+
+  **Who is affected:** any consumer that parses `data`/`topics` fields as JavaScript numbers rather than via a BigInt-aware decoder. Existing indexed rows are **not migrated or re-encoded** — this changes JSON decoding at read time only; the underlying XDR stored in Postgres is untouched, so historical events pick up the new (correct) encoding automatically the next time they are read, with no backfill required.
+
+  **SDK note:** the TypeScript SDK's generated types for these fields should be updated from `string | number` to `string`; this has not been done as part of this change and is tracked separately.
+
+- **`ScvMap` entries with duplicate or non-`Symbol`/`String` keys are now losslessly encoded** (breaking change to the same endpoints/streams as above, for any event whose `data`/`topics` contain such a map).
+
+  Previously, every `ScvMap` was flattened to a plain JSON object keyed by each entry's decoded-to-text key. This silently dropped entries whenever two keys decoded to the same text (e.g. `Symbol("1")` and `String("1")` both decode to `"1"`), and had no way to represent a key that isn't a `Symbol` or `String` (an object key must be text). Such a map is now encoded as an ordered array of `{"key": ..., "value": ...}` pairs instead, with the key itself in its own decoded JSON form. A map where every key is a unique `Symbol`/`String` (the common case, including an empty map) is unaffected and still renders as a plain object. See [`docs/soroban-event-model.md`](../soroban-event-model.md#map-keys-plain-object-vs-lossless-array-form).
+
+  **Who is affected:** consumers that assume `data`/`topics` map fields are always plain objects. This only changes behavior for maps that were already silently lossy; well-formed maps (unique `Symbol`/`String` keys) are byte-for-byte unchanged.
+
 - **`next_cursor` now serialises identically on every list endpoint** (wire-format change to `GET /v1/admin/contracts`).
 
   `GET /v1/admin/contracts` previously tagged `next_cursor` with `omitempty`, so the field **disappeared** from the response object on the last page. Every other list endpoint (`GET /v1/events`, `GET /v1/api-keys`, `GET /v1/webhooks`) emitted an explicit `null`. The `omitempty` has been dropped, so all list endpoints now agree:
