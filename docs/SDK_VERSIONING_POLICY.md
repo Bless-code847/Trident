@@ -32,21 +32,21 @@ or loses endpoint coverage, update the relevant row here in the same PR.
 
 | Endpoint | TypeScript | React | Python | Rust | Go |
 |---|---|---|---|---|---|
-| `GET /v1/health` | | | | Yes | |
+| `GET /v1/health` | Yes | | Yes | Yes | |
 | `GET /v1/ready` | | | | | |
 | `GET /v1/version` | | | | | |
 | `GET /v1/events` | Yes | wraps TS | Yes | Yes | Yes |
 | `GET /v1/events/{id}` | Yes | wraps TS | Yes | Yes | Yes |
 | `GET /v1/events/stream` (SSE) | | | | Yes | Yes |
-| `POST /v1/events/batch` | | | | | Yes |
+| `POST /v1/events/batch` | Yes | | Yes | | Yes |
 | `GET /v1/contracts/{id}/events/schema` | | | | | |
 | `GET /v1/contracts/{id}/spec` | | | | | |
 | `GET /v1/contracts/{id}/metadata` | | | | | |
 | `GET /v1/contracts/{id}/storage` | | | | | |
 | `GET /v1/contracts/{id}/storage/history` | | | | | |
 | `POST /v1/contracts/{id}/call` | | | | | |
-| `GET /v1/stats/indexer` | | | | Yes | Yes |
-| `GET /v1/stats/contracts` | | | | Yes | |
+| `GET /v1/stats/indexer` | Yes | | Yes | Yes | Yes |
+| `GET /v1/stats/contracts` | Yes | | Yes | Yes | |
 | `POST /v1/api-keys` | | | | | |
 | `GET /v1/api-keys` | | | | | |
 | `PATCH /v1/api-keys/{id}` | | | | | |
@@ -59,15 +59,15 @@ or loses endpoint coverage, update the relevant row here in the same PR.
 | `POST /v1/admin/contracts` | | | | | |
 | `GET /v1/admin/contracts` | | | | | |
 | `DELETE /v1/admin/contracts/{id}` | | | | | |
-| `GET /v1/webhooks` | | | | | |
-| `POST /v1/webhooks` | | | | | |
-| `DELETE /v1/webhooks/{id}` | | | | | |
-| `POST /v1/webhooks/{id}/rotate-secret` | | | | | |
-| `PATCH /v1/webhooks/{id}/pause` | | | | | |
-| `PATCH /v1/webhooks/{id}/resume` | | | | | |
-| `GET /v1/webhooks/{id}/deliveries` | | | | | |
-| `GET /v1/webhooks/{id}/dead-letters` | | | | | |
-| `POST /v1/webhooks/{id}/dead-letters/{deliveryId}/replay` | | | | | |
+| `GET /v1/webhooks` | Yes | | Yes | | |
+| `POST /v1/webhooks` | Yes | | Yes | | |
+| `DELETE /v1/webhooks/{id}` | Yes | | Yes | | |
+| `POST /v1/webhooks/{id}/rotate-secret` | Yes | | Yes | | |
+| `PATCH /v1/webhooks/{id}/pause` | Yes | | Yes | | |
+| `PATCH /v1/webhooks/{id}/resume` | Yes | | Yes | | |
+| `GET /v1/webhooks/{id}/deliveries` | | | Yes | | |
+| `GET /v1/webhooks/{id}/dead-letters` | | | Yes | | |
+| `POST /v1/webhooks/{id}/dead-letters/{deliveryId}/replay` | | | Yes | | |
 | Real-time subscription (non-REST transport) | | | `/ws` WebSocket | SSE via `/v1/events/stream` | SSE via `/v1/events/stream` |
 
 **Coverage summary**: 32 documented `/v1/*` paths. TypeScript implements 2

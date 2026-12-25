@@ -31,7 +31,27 @@ Given a version `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
+### Added
+
+- Webhook management, batch get, stats, and health methods (issue #1016), for
+  parity with the Go and Rust SDKs: `batchGetEvents`, `getIndexerStats`,
+  `getContractStats`, `getHealth`, `createWebhook`, `listWebhooks`,
+  `listAllWebhooks` (an async-iterator convenience not present in Go/Rust),
+  `deleteWebhook`, `pauseWebhook`, `resumeWebhook`, `rotateWebhookSecret`.
+  `createWebhook` and `rotateWebhookSecret` support an `idempotencyKey` on
+  `RequestOptions` (auto-generated per call when omitted) and are retried on
+  a network error as a result; the other new mutating methods are not
+  retried. This is a MINOR bump: new exports and new optional
+  `RequestOptions.idempotencyKey`, no changes to any existing method's
+  signature or behavior.
+
 ### Fixed
 
 - `queryEvents({ eventType })` now filters results. The API ignored the
   parameter, and the GraphQL transport did not send it.
+- `verifySignature` now rejects an `X-Trident-Timestamp` with trailing
+  non-numeric characters (e.g. `"1700000000abc"`), instead of silently
+  accepting it via `parseInt`'s leading-numeric-prefix parsing. This matches
+  the strict timestamp parsing the Go, Python and Rust SDKs already had —
+  without the fix, a receiver on this SDK could verify a signature the other
+  three SDKs would reject (issue #1015).

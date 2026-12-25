@@ -241,6 +241,31 @@ Two deliberate exclusions:
 Coverage is deliberately scoped to critical packages rather than the whole tree,
 per the issue's explicit non-goal of a repo-wide coverage mandate.
 
+## Env var reference: `scripts/check-env-reference.sh`
+
+The `static` job's "Check every env var the code reads is documented" step
+(issue #312, extended by #1026) runs on every PR, no path filter. It scans the
+indexer, backfill, Rust gRPC API, Go API, and explorer source for every
+environment variable name actually read — `std::env::var`/`env::var_os` in
+Rust; `os.Getenv`, `os.LookupEnv`, and the Go API's `envInt`/`envInt32`/
+`envIntBounded`/`envDurationMS` helpers (which take the var name as their
+first argument, not a direct `os.Getenv` call) in Go; `import.meta.env.X` and
+`process.env.X` in the explorer — and fails, listing each one, if it is not
+documented (as a backtick-wrapped name) in `docs/ENVIRONMENT.md`.
+
+It is grep-based, not a compiler plugin, so a handful of non-env-var
+ALL_CAPS identifiers that would otherwise false-positive (test-only fixture
+names, Vite's built-in `import.meta.env.PROD`) are allow-listed by name,
+with a reason, directly in the script rather than silently skipped.
+
+The same step also checks every `Config` field in
+`crates/indexer/src/config.rs` is read somewhere outside `config.rs` itself,
+so a knob that's parsed and logged but never wired into actual behaviour
+(issue #737) fails the same way a missing doc entry does.
+
+Run it locally with `bash scripts/check-env-reference.sh` before adding a new
+env var; it exits non-zero immediately naming the undocumented var(s).
+
 ## Schema guard: migration lint and schema.sql drift
 
 The `schema-guard` job runs on every PR that touches `database/`, `api/` or `sdk/` (issue #436, closes #246).
